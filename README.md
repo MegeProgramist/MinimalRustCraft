@@ -213,6 +213,19 @@ level = "info"
 - `tools/` — генератор таблиц Java 26.3 и host-link для сборки.
 - `docs/` — архитектурные заметки и ссылки на спецификации.
 
+## Лицензия и правовые уведомления
+
+- Исходный код проекта распространяется по лицензии **MIT** — см.
+  [`LICENSE`](LICENSE).
+- Правовые уведомления, дисклеймер по Mojang/Microsoft, информация о
+  GeyserMC и LGPL-компонентах — в [`NOTICE.md`](NOTICE.md).
+- Полные тексты лицензий сторонних Rust-крейтов — в
+  [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) и каталоге
+  [`licenses/`](licenses/).
+- Проект неофициальный, не связан с Mojang/Microsoft и не содержит
+  jar-файлов/ассетов Minecraft. Geyser Standalone в репозиторий не входит,
+  а скачивается отдельно по лицензии GeyserMC (MIT).
+
 ## Документация и источники
 
 - `docs/architecture.md` — границы ядра, план этапов, транспорт Bedrock.
