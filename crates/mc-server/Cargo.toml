@@ -1,0 +1,23 @@
+[package]
+name = "mc-server"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mc-core = { path = "../mc-core" }
+mc-proto-bedrock = { path = "../mc-proto-bedrock" }
+mc-proto-java = { path = "../mc-proto-java" }
+mc-world = { path = "../mc-world" }
+serde_json.workspace = true
+socket2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+base64 = "0.22"
+p384 = { version = "0.13", features = ["ecdh", "ecdsa", "pkcs8"] }
+sha2 = "0.10"

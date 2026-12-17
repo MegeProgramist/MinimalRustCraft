@@ -1,0 +1,3 @@
+/* GNU ld script: runtime libc plus non-shared glue from this directory. */
+OUTPUT_FORMAT(elf64-x86-64)
+GROUP ( /usr/lib/x86_64-linux-gnu/libc.so.6 libc_nonshared.a AS_NEEDED ( /lib64/ld-linux-x86-64.so.2 ) )

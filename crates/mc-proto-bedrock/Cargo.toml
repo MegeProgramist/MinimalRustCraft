@@ -1,0 +1,18 @@
+[package]
+name = "mc-proto-bedrock"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+aes = "0.8"
+base64 = "0.22"
+ctr = "0.9"
+flate2 = "1"
+p384 = { version = "0.13", features = ["ecdh", "ecdsa", "pkcs8"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+serde_json.workspace = true
+sha2 = "0.10"
+uuid.workspace = true

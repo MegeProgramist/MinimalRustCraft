@@ -1,0 +1,15 @@
+[build]
+target = "x86_64-unknown-linux-musl"
+
+# The build host has no C compiler or system linker. rust-lld ships with the
+# Rust toolchain and can link static musl binaries on its own.
+[target.x86_64-unknown-linux-musl]
+linker = "/home/daun/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld"
+rustflags = ["-C", "link-self-contained=yes"]
+
+# Build scripts and proc-macros are host executables and need a host linker.
+# This machine has no C compiler, so use rust-lld with minimal glibc startup
+# objects in tools/host-link via a small wrapper. Final server binaries still
+# target static musl through the section above.
+[target.x86_64-unknown-linux-gnu]
+linker = "tools/rust-lld"

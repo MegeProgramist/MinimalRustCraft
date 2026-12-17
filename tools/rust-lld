@@ -1,0 +1,20 @@
+#!/bin/sh
+# Host-only linker wrapper for build scripts and proc-macros.
+# Final server binaries are linked for x86_64-unknown-linux-musl by rust-lld
+# with Rust's self-contained musl libc, so this wrapper is never used for them.
+set -eu
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+LLD="$HOME/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld"
+HOST_LINK="$ROOT/tools/host-link"
+case " $* " in
+  *" -shared "*)
+    # Proc-macro cdylibs must not get crt1.o (it references main).
+    exec "$LLD" "$@" -L "$HOST_LINK"
+    ;;
+  *)
+    exec "$LLD" "$@" \
+        -L "$HOST_LINK" \
+        -dynamic-linker /lib64/ld-linux-x86-64.so.2 \
+        "$HOST_LINK/crt1.o" "$HOST_LINK/crti.o" "$HOST_LINK/crtn.o"
+    ;;
+esac

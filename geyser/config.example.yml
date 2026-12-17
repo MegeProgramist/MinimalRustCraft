@@ -1,0 +1,37 @@
+# Geyser Standalone: Bedrock Edition -> Rust Java 26.3 server bridge.
+# Copies to geyser/config.yml on first run; Geyser fills in all other defaults.
+bedrock:
+  address: 0.0.0.0
+  port: 19132
+  # Accept both NetherNet (new Bedrock clients) and RakNet (UDP 19132).
+  transport: both
+  webrtc-port: 19133
+  clone-remote-port: false
+  signaling:
+    # Локальный/LAN-режим: не спрашиваем публичный IP у STUN-серверов
+    # (stun.cloudflare.com / stun.l.google.com).
+    stun-discovery: false
+    advertise-addresses: []
+
+java:
+  address: 127.0.0.1
+  port: 25565
+  auth-type: offline
+
+motd:
+  primary-motd: Rust core 1.26.70
+  secondary-motd: Geyser bridge to Rust core
+  passthrough-motd: false
+  passthrough-player-counts: false
+
+log-player-ip-addresses: false
+notify-on-new-bedrock-update: false
+enable-metrics: false
+debug-mode: false
+
+advanced:
+  # Приватный/локальный offline-сервер: не требовать Xbox/Microsoft-аутентификацию
+  # от Bedrock-клиента (иначе клиент без входа в Microsoft получает ошибку).
+  # Не открывайте такой Geyser в публичный интернет.
+  bedrock:
+    validate-bedrock-login: false
