@@ -6,6 +6,15 @@ TCP 25565) и Bedrock Edition 1.26.70 (протокол 2259, UDP 19132). Ядр
 Bedrock-игроков используется внешний мост Geyser Standalone (Java), который
 подключается к Rust-серверу как обычный Java-клиент 26.3.
 
+> **Правовая оговорка.** Minecraft, Minecraft: Java Edition, Minecraft:
+> Bedrock Edition, а также все связанные с ними названия, логотипы, торговые
+> марки, права, игровые ассеты и материалы принадлежат Mojang Studios /
+> Mojang Synergies AB / Microsoft Corporation и их соответствующим законным
+> владельцам. Этот проект — неофициальная независимая реализация серверной
+> части на Rust: он не связан с Mojang или Microsoft, не одобрен и не
+> спонсируется ими, не содержит и не распространяет jar-файлы, код или
+> ассеты Minecraft.
+
 ## Текущий статус
 
 Реализованы этапы **M1 и M2 (Java)**:
@@ -222,9 +231,12 @@ level = "info"
 - Полные тексты лицензий сторонних Rust-крейтов — в
   [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) и каталоге
   [`licenses/`](licenses/).
-- Проект неофициальный, не связан с Mojang/Microsoft и не содержит
-  jar-файлов/ассетов Minecraft. Geyser Standalone в репозиторий не входит,
-  а скачивается отдельно по лицензии GeyserMC (MIT).
+- Все права на Minecraft и связанные с ним материалы принадлежат Mojang
+  Studios / Mojang Synergies AB / Microsoft Corporation и их законным
+  владельцам. Проект неофициальный, не связан с Mojang/Microsoft и не
+  содержит jar-файлов/ассетов Minecraft.
+- Geyser Standalone в репозиторий не входит, а скачивается отдельно по
+  лицензии GeyserMC (MIT).
 
 ## Документация и источники
 
