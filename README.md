@@ -222,6 +222,22 @@ level = "info"
 - `tools/` — генератор таблиц Java 26.3 и host-link для сборки.
 - `docs/` — архитектурные заметки и ссылки на спецификации.
 
+## Релизы и готовые сборки
+
+GitHub Actions workflow `.github/workflows/release.yml` собирает релиз при
+пуше в `main`, по тегу `v*` или вручную и публикует в
+[Releases](https://github.com/MegeProgramist/MinimalRustCraft/releases):
+
+- `mc-server-<tag>-linux-x86_64.zip` — Linux-бинарник `mc-server`, скрипт
+  запуска `run.sh`, документация и лицензии;
+- `mc-server-<tag>-windows-x86_64.zip` — Windows-бинарник `mc-server.exe`,
+  скрипт запуска `run.bat`, документация и лицензии;
+- `SHA256SUMS` — контрольные суммы архивов.
+
+В обоих архивах `server.toml` создаётся автоматически при первом запуске
+скрипта. Для Bedrock-входа рядом с ядром нужен отдельно установленный Geyser
+Standalone (см. раздел ниже).
+
 ## Лицензия и правовые уведомления
 
 - Исходный код проекта распространяется по лицензии **MIT** — см.
