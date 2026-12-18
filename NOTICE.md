@@ -37,12 +37,12 @@
 - Geyser распространяется по лицензии **MIT**; текст лицензии и уведомление
   об авторских правах GeyserMC находятся в
   [`licenses/Geyser-LICENSE.txt`](licenses/Geyser-LICENSE.txt).
-- Бинарник `geyser.jar` **не входит** в git-репозиторий. Скрипт
-  `tools/setup-geyser.sh` скачивает его с официального релиза GeyserMC, а
-  workflow сборки релиза (`.github/workflows/release.yml`) скачивает его при
-  сборке релизных архивов и включает в архивы вместе с текстом лицензии MIT
-  (`licenses/Geyser-LICENSE.txt`) и настоящим уведомлением. Это разрешено
-  лицензией Geyser (MIT) при сохранении текста лицензии и copyright-уведомления.
+- Бинарник `geyser.jar` **не входит** ни в git-репозиторий, ни в релизные
+  архивы. Скрипты `geyser/install.sh` и `geyser/install.bat` (и алиас
+  `tools/setup-geyser.sh`) скачивают оригинальный Geyser Standalone с
+  официального сервера GeyserMC (`download.geysermc.org`). Текст лицензии
+  MIT Geyser (`licenses/Geyser-LICENSE.txt`) включён в репозиторий и
+  релизные архивы.
 - `run.sh`/`run.bat` запускают Geyser как отдельный внешний
   Java-процесс-мост; для его работы пользователю нужна установленная Java 21+.
 - В репозитории нет кода Geyser; Rust-ядро не зависит от Geyser для

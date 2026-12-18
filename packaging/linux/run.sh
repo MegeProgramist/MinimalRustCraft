@@ -43,7 +43,9 @@ if [ -z "$JAVA_BIN" ] && command -v java >/dev/null 2>&1; then
 fi
 
 if [ ! -f "$GEYSER_JAR" ]; then
-    echo "[run.sh] geyser/geyser.jar не найден — запуск только Rust-сервера (Java 26.3)." >&2
+    echo "[run.sh] Geyser не установлен." >&2
+    echo "[run.sh] Установите его скриптом geyser/install.sh (папка geyser) — он скачает оригинальный Geyser Standalone." >&2
+    echo "[run.sh] Без Geyser сервер будет работать только для Java-версии игры (порт 25565)." >&2
     exec "$ROOT/mc-server" "$@"
 fi
 

@@ -8,7 +8,7 @@
 #
 # Bedrock-клиенты подключаются к порту 19132 (UDP/TCP) — его слушает Geyser,
 # который проксирует игроков в Java-порт 25565 нашего Rust-сервера.
-# Geyser ставится один раз: tools/setup-geyser.sh
+# Geyser ставится один раз: geyser/install.sh (или geyser/install.bat на Windows)
 #
 # Остановка: Ctrl+C в этом терминале.
 
@@ -60,7 +60,9 @@ if [[ -z "$JAVA_BIN" ]] && command -v java >/dev/null 2>&1; then
 fi
 
 if [[ ! -f "$GEYSER_JAR" ]]; then
-    echo "[run.sh] Geyser не установлен — Bedrock-вход выключен. Установите: tools/setup-geyser.sh" >&2
+    echo "[run.sh] Geyser не установлен." >&2
+    echo "[run.sh] Установите его скриптом geyser/install.sh (папка geyser) — он скачает оригинальный Geyser Standalone." >&2
+    echo "[run.sh] Без Geyser сервер будет работать только для Java-версии игры (порт 25565)." >&2
     echo "[run.sh] Запуск mc-server (Ctrl+C — остановка)"
     exec "$BIN" "$@"
 fi

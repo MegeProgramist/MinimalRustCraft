@@ -390,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "mc-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "thiserror",
@@ -399,7 +399,7 @@ dependencies = [
 
 [[package]]
 name = "mc-proto-bedrock"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aes",
  "base64",
@@ -415,7 +415,7 @@ dependencies = [
 
 [[package]]
 name = "mc-proto-java"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "thiserror",
  "tokio",
@@ -423,7 +423,7 @@ dependencies = [
 
 [[package]]
 name = "mc-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64",
  "mc-core",
@@ -443,7 +443,7 @@ dependencies = [
 
 [[package]]
 name = "mc-world"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "memchr"

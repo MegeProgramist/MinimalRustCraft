@@ -1,9 +1,10 @@
 @echo off
+chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
 
 if not exist "%~dp0mc-server.exe" (
-    echo mc-server.exe not found in %~dp0
+    echo mc-server.exe не найден в %~dp0
     pause
     exit /b 1
 )
@@ -19,21 +20,24 @@ for %%I in (java.exe) do set "JAVA_BIN=%%~$PATH:I"
 
 :have_java
 if not exist "%GEYSER_JAR%" (
-    echo [run.bat] geyser\geyser.jar not found - starting Rust server only ^(Java 26.3^).
+    echo [run.bat] Geyser не установлен.
+    echo [run.bat] Установите его скриптом geyser\install.bat ^(в папке geyser^) — он скачает оригинальный Geyser Standalone.
+    echo [run.bat] Без Geyser сервер будет работать только для Java-версии игры ^(порт 25565^).
     goto run_server
 )
 if not defined JAVA_BIN (
-    echo [run.bat] Java 21+ not found ^(required for Geyser^) - starting Rust server only.
-    echo [run.bat] Install Java 21+ or set GEYSER_JAVA=C:\Path\To\java.exe.
+    echo [run.bat] Geyser установлен, но Java 21+ не найдена ^(нужна для Geyser^).
+    echo [run.bat] Установите Java 21+ или задайте GEYSER_JAVA=C:\Path\To\java.exe.
+    echo [run.bat] Без Java сервер будет работать только для Java-версии игры ^(порт 25565^).
     goto run_server
 )
 
 if not exist "%GEYSER_CONFIG%" if exist "%GEYSER_EXAMPLE%" copy /Y "%GEYSER_EXAMPLE%" "%GEYSER_CONFIG%" >nul
 
-echo [run.bat] Starting mc-server + Geyser Standalone ^(Ctrl+C to stop^).
+echo [run.bat] Запуск mc-server + Geyser Standalone ^(Ctrl+C — остановка^).
 start "" /B /D "%GEYSER_DIR%" "%JAVA_BIN%" -Xms256M -Xmx512M -jar "%GEYSER_JAR%" --nogui
 if errorlevel 1 (
-    echo [run.bat] Failed to start Geyser; starting Rust server only.
+    echo [run.bat] Не удалось запустить Geyser; запускаю только Rust-сервер.
     goto run_server
 )
 
@@ -47,7 +51,7 @@ set "EXITCODE=%ERRORLEVEL%"
 call :stop_geyser
 
 if not "%EXITCODE%"=="0" (
-    echo Server exited with code %EXITCODE%.
+    echo Сервер завершился с кодом %EXITCODE%.
     pause
 )
 exit /b %EXITCODE%

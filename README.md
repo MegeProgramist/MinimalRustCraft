@@ -116,22 +116,24 @@ Build-скрипты и proc-macro крейты — это host-исполняе
 ## Bedrock через Geyser Standalone
 
 1. Установите Java 21+ (нужна только для Geyser; ядро остаётся Rust).
-2. В **релизных архивах** Geyser Standalone уже лежит рядом с ядром
-   (`geyser/geyser.jar`, `geyser/config.yml`) — переходите к шагу 3.
-   Если вы запускаете из исходников, один раз скачайте Geyser Standalone и
-   создайте конфиг:
-   ```sh
-   tools/setup-geyser.sh
-   ```
-   Скрипт кладёт `geyser/geyser.jar`, копирует `geyser/config.example.yml`
-   в `geyser/config.yml`. Если скачивание недоступно, скачайте
+2. Один раз установите оригинальный Geyser Standalone скриптом из папки
+   `geyser`:
+   - Linux: `./geyser/install.sh`
+   - Windows: `geyser\install.bat`
+   (в исходниках репозитория `tools/setup-geyser.sh` — алиас на
+   `geyser/install.sh`). Скрипт скачивает `geyser/geyser.jar` с официального
+   `download.geysermc.org` и копирует `geyser/config.example.yml` в
+   `geyser/config.yml`. Если скачивание недоступно, скачайте
    `Geyser-Standalone.jar` вручную и выполните
-   `GEYSER_JAR=/path/to/Geyser-Standalone.jar tools/setup-geyser.sh`.
+   `GEYSER_JAR=/path/to/Geyser-Standalone.jar ./geyser/install.sh` (на
+   Windows задайте `GEYSER_JAR=C:\path\to\Geyser-Standalone.jar` и запустите
+   `geyser\install.bat`).
 3. Запустите `./run.sh` (на Windows — `run.bat`): скрипт поднимет
    Rust-сервер на 25565 и Geyser на 19132/19133 (RakNet + NetherNet). В
    `geyser/config.yml` прописаны `java.address: 127.0.0.1`,
    `java.port: 25565`, `auth-type: offline`. Если Java не найдена в `PATH`,
-   задайте `GEYSER_JAVA=/path/to/java`.
+   задайте `GEYSER_JAVA=/path/to/java`. Пока Geyser не установлен, сервер
+   работает только для Java-версии игры.
 4. В Bedrock Edition 1.26.70 добавьте сервер с адресом вашей машины и
    портом 19132 (по умолчанию). Geyser сам сходит на Java-порт 25565.
 
@@ -233,19 +235,29 @@ GitHub Actions workflow `.github/workflows/release.yml` собирает рел�
 [Releases](https://github.com/MegeProgramist/MinimalRustCraft/releases):
 
 - `mc-server-<tag>-linux-x86_64.zip` — Linux-бинарник `mc-server`, скрипт
-  запуска `run.sh`, Geyser Standalone (`geyser/geyser.jar`) с готовым
-  `geyser/config.yml`, документация и лицензии;
+  запуска `run.sh`, скрипты установки Geyser в папке `geyser/`
+  (`install.sh`, `install.bat`, `config.example.yml`), документация и
+  лицензии;
 - `mc-server-<tag>-windows-x86_64.zip` — Windows-бинарник `mc-server.exe`,
-  скрипт запуска `run.bat`, Geyser Standalone (`geyser/geyser.jar`) с готовым
-  `geyser/config.yml`, документация и лицензии;
+  скрипт запуска `run.bat`, скрипты установки Geyser в папке `geyser/`,
+  документация и лицензии;
 - `SHA256SUMS` — контрольные суммы архивов.
 
-`run.sh` (Linux) и `run.bat` (Windows) запускают Rust-сервер и Geyser вместе:
-Java-клиенты подключаются на порт 25565, Bedrock-клиенты — на 19132/19133
-через Geyser. Для Geyser нужна установленная **Java 21+** (в `PATH` или
-`GEYSER_JAVA=/path/to/java`); если Java не найдена, скрипт запускает только
-Rust-сервер для Java-клиентов. `server.toml` и `geyser/config.yml` создаются
-автоматически при первом запуске (`config.yml` уже подготовлен в архиве).
+Оригинальный Geyser Standalone в архив не входит. Установите его один раз
+скриптом из папки `geyser` — он скачает официальный Geyser с
+`download.geysermc.org` в `geyser/geyser.jar` и подготовит
+`geyser/config.yml`:
+
+- Linux: `./geyser/install.sh`
+- Windows: `geyser\install.bat`
+
+После установки `run.sh` (Linux) и `run.bat` (Windows) запускают Rust-сервер
+и Geyser вместе: Java-клиенты подключаются на порт 25565, Bedrock-клиенты —
+на 19132/19133 через Geyser. Пока Geyser не установлен, скрипт запуска пишет
+в терминале напоминание и запускает сервер только для Java-версии игры.
+Для Geyser нужна установленная **Java 21+** (в `PATH` или
+`GEYSER_JAVA=/path/to/java`). `server.toml` создаётся автоматически при
+первом запуске.
 
 ## Лицензия и правовые уведомления
 
@@ -260,9 +272,10 @@ Rust-сервер для Java-клиентов. `server.toml` и `geyser/config.
   Studios / Mojang Synergies AB / Microsoft Corporation и их законным
   владельцам. Проект неофициальный, не связан с Mojang/Microsoft и не
   содержит jar-файлов/ассетов Minecraft.
-- Geyser Standalone (лицензия MIT, GeyserMC) в git-репозиторий не входит;
-  его jar скачивается с официального релиза GeyserMC при сборке релизных
-  архивов и поставляется в них вместе с текстом лицензии.
+- Geyser Standalone (лицензия MIT, GeyserMC) в git-репозиторий и релизные
+  архивы не входит; его jar скачивается скриптом `geyser/install.sh` /
+  `geyser/install.bat` с официального сайта GeyserMC. Текст лицензии Geyser
+  включён в репозиторий и архивы.
 
 ## Документация и источники
 

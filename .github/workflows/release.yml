@@ -46,16 +46,6 @@ jobs:
       - name: Build Linux release binary
         run: cargo build --locked --release --bin mc-server
 
-      - name: Download Geyser Standalone
-        run: |
-          set -euo pipefail
-          mkdir -p geyser
-          curl -4 -fsSL --retry 5 --retry-all-errors --retry-delay 3 \
-            -o geyser/geyser.jar \
-            "https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest/downloads/standalone"
-          unzip -tq geyser/geyser.jar
-          ls -lh geyser/geyser.jar
-
       - name: Package Linux zip
         id: package
         run: |
@@ -77,9 +67,10 @@ jobs:
           chmod +x dist/pkg/run.sh
           cp README.md LICENSE NOTICE.md THIRD_PARTY_LICENSES.md dist/pkg/
           cp -R licenses dist/pkg/licenses
-          cp geyser/geyser.jar dist/pkg/geyser/geyser.jar
+          cp geyser/install.sh dist/pkg/geyser/install.sh
+          chmod +x dist/pkg/geyser/install.sh
+          cp geyser/install.bat dist/pkg/geyser/install.bat
           cp geyser/config.example.yml dist/pkg/geyser/config.example.yml
-          cp geyser/config.example.yml dist/pkg/geyser/config.yml
           python3 - "$TAG" <<'PY'
           import os, sys, zipfile
           tag = sys.argv[1]
@@ -132,21 +123,6 @@ jobs:
           cargo check --locked --workspace --target x86_64-pc-windows-msvc
           cargo build --locked --release --bin mc-server --target x86_64-pc-windows-msvc
 
-      - name: Download Geyser Standalone
-        shell: pwsh
-        run: |
-          $ProgressPreference = 'SilentlyContinue'
-          New-Item -ItemType Directory -Force -Path geyser | Out-Null
-          curl.exe -4 -fsSL --retry 5 --retry-all-errors --retry-delay 3 `
-            -o geyser/geyser.jar `
-            "https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest/downloads/standalone"
-          if ($LASTEXITCODE -ne 0) { throw "Failed to download Geyser" }
-          if ((Get-Item geyser/geyser.jar).Length -lt 1000000) { throw "Geyser jar looks truncated" }
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $zipCheck = [IO.Compression.ZipFile]::OpenRead((Resolve-Path 'geyser/geyser.jar'))
-          $zipCheck.Dispose()
-          Get-Item geyser/geyser.jar | Select-Object Name, Length
-
       - name: Package Windows zip
         shell: pwsh
         run: |
@@ -161,9 +137,9 @@ jobs:
           Copy-Item packaging/windows/run.bat "$pkg/run.bat"
           Copy-Item README.md,LICENSE,NOTICE.md,THIRD_PARTY_LICENSES.md "$pkg/"
           Copy-Item licenses "$pkg/licenses" -Recurse
-          Copy-Item geyser/geyser.jar "$pkg/geyser/geyser.jar"
+          Copy-Item geyser/install.sh "$pkg/geyser/install.sh"
+          Copy-Item geyser/install.bat "$pkg/geyser/install.bat"
           Copy-Item geyser/config.example.yml "$pkg/geyser/config.example.yml"
-          Copy-Item geyser/config.example.yml "$pkg/geyser/config.yml"
           $zip = "dist/mc-server-$tag-windows-x86_64.zip"
           Compress-Archive -Path "$pkg/*" -DestinationPath $zip -Force
           Remove-Item -Recurse -Force $pkg
