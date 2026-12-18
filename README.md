@@ -179,6 +179,23 @@ heightmaps, свет, блок под спавном), видимость и д�
 cargo test --workspace
 ```
 
+## Подтверждение EULA (eula.txt)
+
+Перед первым запуском `run.sh` / `run.bat` создаёт рядом с сервером файл
+`eula.txt` со значением `eula=false` и **отказывается запускать сервер**,
+пока значение не изменено на `eula=true`. В файле указаны ссылки на
+соглашения:
+
+- Minecraft EULA (Mojang): https://www.minecraft.net/eula
+- Условия использования Mojang: https://www.minecraft.net/en-us/terms
+- Microsoft Services Agreement: https://www.microsoft.com/servicesagreement
+- Microsoft Privacy Statement: https://privacy.microsoft.com/privacystatement
+
+Прочитайте их, при необходимости подтвердите согласие и исправьте в
+`eula.txt` строку `eula=false` на `eula=true`, после чего снова запустите
+`run.sh` (Linux) или `run.bat` (Windows). Пока стоит `false`, скрипт
+завершается с ошибкой и сервер не стартует.
+
 ## Данные vanilla 26.3
 
 Таблицы реестров/тегов и канонические ID блоков лежат в сгенерированном

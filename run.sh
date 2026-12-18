@@ -17,6 +17,57 @@ set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
+echo "[notice] Minecraft и связанные материалы принадлежат Mojang Studios / Microsoft."
+echo "[notice] Проект неофициальный и не связан с Mojang Studios / Microsoft."
+echo "[notice] Если это требуется, подтвердите и соблюдайте Minecraft EULA и политики Mojang/Microsoft: https://www.minecraft.net/eula"
+
+EULA_FILE="$ROOT/eula.txt"
+
+write_eula_file() {
+    cat > "$1" <<'EOF'
+# Minecraft server EULA confirmation.
+# Before starting the server, read and accept the applicable agreements:
+#   Minecraft EULA (Mojang):        https://www.minecraft.net/eula
+#   Mojang Terms of Use:            https://www.minecraft.net/en-us/terms
+#   Microsoft Services Agreement:   https://www.microsoft.com/servicesagreement
+#   Microsoft Privacy Statement:    https://privacy.microsoft.com/privacystatement
+#
+# To confirm, change eula=false to eula=true below and start the server again.
+eula=false
+EOF
+}
+
+eula_accepted() {
+    local line value
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%$'\r'}"
+        line="${line#"${line%%[![:space:]]*}"}"
+        [[ -z "$line" || "$line" == \#* ]] && continue
+        if [[ "$line" =~ ^eula[[:space:]]*=[[:space:]]*([^[:space:]#]+) ]]; then
+            value="${BASH_REMATCH[1],,}"
+            [[ "$value" == "true" ]] && return 0
+            return 1
+        fi
+    done < "$1"
+    return 1
+}
+
+if [ ! -f "$EULA_FILE" ]; then
+    write_eula_file "$EULA_FILE"
+    echo "[run.sh] Создан $EULA_FILE"
+fi
+
+if ! eula_accepted "$EULA_FILE"; then
+    echo "[run.sh] Запуск сервера остановлен: необходимо подтвердить Minecraft EULA и политики Mojang/Microsoft." >&2
+    echo "[run.sh] Прочитайте соглашения:" >&2
+    echo "[run.sh]   Minecraft EULA (Mojang): https://www.minecraft.net/eula" >&2
+    echo "[run.sh]   Условия использования Mojang: https://www.minecraft.net/en-us/terms" >&2
+    echo "[run.sh]   Microsoft Services Agreement: https://www.microsoft.com/servicesagreement" >&2
+    echo "[run.sh]   Microsoft Privacy Statement: https://privacy.microsoft.com/privacystatement" >&2
+    echo "[run.sh] Затем измените в файле $EULA_FILE значение eula=false на eula=true и запустите сервер снова." >&2
+    exit 1
+fi
+
 BIN="$ROOT/target/x86_64-unknown-linux-musl/release/mc-server"
 
 # Cargo/rustup из minimal-профиля не попадают в PATH автоматически.
@@ -48,10 +99,6 @@ elif [[ "$1" != -* ]]; then
     shift
     set -- --config "$config" "$@"
 fi
-
-echo "[notice] Minecraft и связанные материалы принадлежат Mojang Studios / Microsoft."
-echo "[notice] Проект неофициальный и не связан с Mojang Studios / Microsoft."
-echo "[notice] Если это требуется, подтвердите и соблюдайте Minecraft EULA и политики Mojang/Microsoft: https://www.minecraft.net/eula"
 
 GEYSER_DIR="$ROOT/geyser"
 GEYSER_JAR="$GEYSER_DIR/geyser.jar"
