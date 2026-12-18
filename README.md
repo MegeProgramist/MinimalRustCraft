@@ -116,7 +116,10 @@ Build-скрипты и proc-macro крейты — это host-исполняе
 ## Bedrock через Geyser Standalone
 
 1. Установите Java 21+ (нужна только для Geyser; ядро остаётся Rust).
-2. Один раз скачайте Geyser Standalone и создайте конфиг:
+2. В **релизных архивах** Geyser Standalone уже лежит рядом с ядром
+   (`geyser/geyser.jar`, `geyser/config.yml`) — переходите к шагу 3.
+   Если вы запускаете из исходников, один раз скачайте Geyser Standalone и
+   создайте конфиг:
    ```sh
    tools/setup-geyser.sh
    ```
@@ -124,10 +127,11 @@ Build-скрипты и proc-macro крейты — это host-исполняе
    в `geyser/config.yml`. Если скачивание недоступно, скачайте
    `Geyser-Standalone.jar` вручную и выполните
    `GEYSER_JAR=/path/to/Geyser-Standalone.jar tools/setup-geyser.sh`.
-3. Запустите `./run.sh`: он поднимет Rust-сервер на 25565 и Geyser на
-   19132/19133 (RakNet + NetherNet). В `geyser/config.yml` прописаны
-   `java.address: 127.0.0.1`, `java.port: 25565`, `auth-type: offline`.
-   Если Java не найдена в `PATH`, задайте `GEYSER_JAVA=/path/to/java`.
+3. Запустите `./run.sh` (на Windows — `run.bat`): скрипт поднимет
+   Rust-сервер на 25565 и Geyser на 19132/19133 (RakNet + NetherNet). В
+   `geyser/config.yml` прописаны `java.address: 127.0.0.1`,
+   `java.port: 25565`, `auth-type: offline`. Если Java не найдена в `PATH`,
+   задайте `GEYSER_JAVA=/path/to/java`.
 4. В Bedrock Edition 1.26.70 добавьте сервер с адресом вашей машины и
    портом 19132 (по умолчанию). Geyser сам сходит на Java-порт 25565.
 
@@ -229,14 +233,19 @@ GitHub Actions workflow `.github/workflows/release.yml` собирает рел�
 [Releases](https://github.com/MegeProgramist/MinimalRustCraft/releases):
 
 - `mc-server-<tag>-linux-x86_64.zip` — Linux-бинарник `mc-server`, скрипт
-  запуска `run.sh`, документация и лицензии;
+  запуска `run.sh`, Geyser Standalone (`geyser/geyser.jar`) с готовым
+  `geyser/config.yml`, документация и лицензии;
 - `mc-server-<tag>-windows-x86_64.zip` — Windows-бинарник `mc-server.exe`,
-  скрипт запуска `run.bat`, документация и лицензии;
+  скрипт запуска `run.bat`, Geyser Standalone (`geyser/geyser.jar`) с готовым
+  `geyser/config.yml`, документация и лицензии;
 - `SHA256SUMS` — контрольные суммы архивов.
 
-В обоих архивах `server.toml` создаётся автоматически при первом запуске
-скрипта. Для Bedrock-входа рядом с ядром нужен отдельно установленный Geyser
-Standalone (см. раздел ниже).
+`run.sh` (Linux) и `run.bat` (Windows) запускают Rust-сервер и Geyser вместе:
+Java-клиенты подключаются на порт 25565, Bedrock-клиенты — на 19132/19133
+через Geyser. Для Geyser нужна установленная **Java 21+** (в `PATH` или
+`GEYSER_JAVA=/path/to/java`); если Java не найдена, скрипт запускает только
+Rust-сервер для Java-клиентов. `server.toml` и `geyser/config.yml` создаются
+автоматически при первом запуске (`config.yml` уже подготовлен в архиве).
 
 ## Лицензия и правовые уведомления
 
@@ -251,8 +260,9 @@ Standalone (см. раздел ниже).
   Studios / Mojang Synergies AB / Microsoft Corporation и их законным
   владельцам. Проект неофициальный, не связан с Mojang/Microsoft и не
   содержит jar-файлов/ассетов Minecraft.
-- Geyser Standalone в репозиторий не входит, а скачивается отдельно по
-  лицензии GeyserMC (MIT).
+- Geyser Standalone (лицензия MIT, GeyserMC) в git-репозиторий не входит;
+  его jar скачивается с официального релиза GeyserMC при сборке релизных
+  архивов и поставляется в них вместе с текстом лицензии.
 
 ## Документация и источники
 
