@@ -95,7 +95,9 @@ pub struct BedrockConfig {
 impl Default for BedrockConfig {
     fn default() -> Self {
         Self {
-            enabled: true,
+            // Disabled by default: Geyser Standalone owns UDP 19132 in the
+            // default setup and bridges Bedrock players to the Java listener.
+            enabled: false,
             bind: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
             port: 19132,
             motd: "Rust core 1.26.70".to_owned(),
@@ -247,7 +249,11 @@ mod tests {
 
     #[test]
     fn default_config_is_valid() {
-        Config::default().validate().unwrap();
+        let cfg = Config::default();
+        // Geyser Standalone owns UDP 19132 by default; the built-in native
+        // Bedrock listener must stay off unless explicitly enabled.
+        assert!(!cfg.bedrock.enabled);
+        cfg.validate().unwrap();
     }
 
     #[test]

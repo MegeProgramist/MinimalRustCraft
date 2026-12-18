@@ -133,7 +133,11 @@ Build-скрипты и proc-macro крейты — это host-исполняе
    `geyser/config.yml` прописаны `java.address: 127.0.0.1`,
    `java.port: 25565`, `auth-type: offline`. Если Java не найдена в `PATH`,
    задайте `GEYSER_JAVA=/path/to/java`. Пока Geyser не установлен, сервер
-   работает только для Java-версии игры.
+   работает только для Java-версии игры. В `server.toml` должно оставаться
+   `[bedrock] enabled = false` (значение по умолчанию): встроенный
+   Rust-листенер на UDP 19132 конфликтует с Geyser. Если `server.toml` был
+   создан старой сборкой с `enabled = true`, исправьте это значение или
+   удалите файл, чтобы он пересоздался.
 4. В Bedrock Edition 1.26.70 добавьте сервер с адресом вашей машины и
    портом 19132 (по умолчанию). Geyser сам сходит на Java-порт 25565.
 
@@ -195,7 +199,7 @@ max_players = 20
 online_mode = false # true отклоняется: поддерживается только offline-режим
 
 [bedrock]
-enabled = true
+enabled = false # встроенный Rust-листенер выключен: UDP 19132 занимает Geyser
 bind = "0.0.0.0"
 port = 19132
 motd = "Rust core 1.26.70"
