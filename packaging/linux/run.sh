@@ -32,6 +32,10 @@ elif [ "${1#-}" = "$1" ]; then
     set -- --config "$config" "$@"
 fi
 
+echo "[notice] Minecraft и связанные материалы принадлежат Mojang Studios / Microsoft."
+echo "[notice] Проект неофициальный и не связан с Mojang Studios / Microsoft."
+echo "[notice] Если это требуется, подтвердите и соблюдайте Minecraft EULA и политики Mojang/Microsoft: https://www.minecraft.net/eula"
+
 GEYSER_DIR="$ROOT/geyser"
 GEYSER_JAR="$GEYSER_DIR/geyser.jar"
 GEYSER_CONFIG="$GEYSER_DIR/config.yml"

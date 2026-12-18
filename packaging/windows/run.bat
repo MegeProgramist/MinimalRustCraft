@@ -9,6 +9,10 @@ if not exist "%~dp0mc-server.exe" (
     exit /b 1
 )
 
+echo [notice] Minecraft и связанные материалы принадлежат Mojang Studios / Microsoft.
+echo [notice] Проект неофициальный и не связан с Mojang Studios / Microsoft.
+echo [notice] Если это требуется, подтвердите и соблюдайте Minecraft EULA и политики Mojang/Microsoft: https://www.minecraft.net/eula
+
 set "GEYSER_DIR=%~dp0geyser"
 set "GEYSER_JAR=%GEYSER_DIR%\geyser.jar"
 set "GEYSER_CONFIG=%GEYSER_DIR%\config.yml"
