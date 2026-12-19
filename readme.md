@@ -74,4 +74,4 @@ seed = 0                  # Сид генерации мира
 
 ## Лицензия
 
-Исходный код проекта распространяется по лицензии **MIT** (см. [LICENSE](https://www.google.com/search?q=LICENSE)). Правовые уведомления и информация о сторонних компонентах собраны в [`NOTICE.md`](NOTICE.md) и [THIRD\_PARTY\_LICENSES.md](https://www.google.com/search?q=THIRD_PARTY_LICENSES.md).
+Исходный код проекта распространяется по лицензии **MIT** (см. [LICENSE](licenses). Правовые уведомления и информация о сторонних компонентах собраны в [`NOTICE.md`](NOTICE.md) и [THIRD\_PARTY\_LICENSES.md](THIRD_PARTY_LICENSES.md).
