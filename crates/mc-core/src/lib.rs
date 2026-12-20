@@ -124,6 +124,8 @@ pub struct WorldConfig {
     /// World generation seed. `0` (or omitted) makes `Config::load_or_create`
     /// generate a random seed at startup and persist it into the config file.
     pub seed: i64,
+    /// Initial time of day in ticks (0 = sunrise, 13000..23000 = night).
+    pub time: u32,
 }
 
 impl Default for WorldConfig {
@@ -133,6 +135,7 @@ impl Default for WorldConfig {
             gamemode: "survival".to_owned(),
             view_distance: 8,
             seed: 0,
+            time: 1000,
         }
     }
 }
@@ -285,6 +288,11 @@ impl Config {
                 "world.view_distance must be between 2 and 32".to_owned(),
             ));
         }
+        if self.world.time >= 24_000 {
+            return Err(ConfigError::Invalid(
+                "world.time must be between 0 and 23999".to_owned(),
+            ));
+        }
         if self.mobs.max_animals > 512 {
             return Err(ConfigError::Invalid(
                 "mobs.max_animals must be at most 512".to_owned(),
@@ -329,6 +337,7 @@ mod tests {
         assert_eq!(cfg.server.motd, "Hello");
         assert_eq!(cfg.bedrock.port, 19132);
         assert_eq!(cfg.world.name, "world");
+        assert_eq!(cfg.world.time, 1000);
         assert!(cfg.mobs.enabled);
         assert_eq!(cfg.mobs.max_animals, 24);
         assert_eq!(cfg.mobs.max_zombies, 12);
@@ -348,12 +357,18 @@ mod tests {
 
     #[test]
     fn mob_config_defaults_and_validation() {
-        let cfg: Config = toml::from_str("[mobs]\nmax_zombies = 3\n").unwrap();
+        let cfg: Config =
+            toml::from_str("[world]\ntime = 18000\n[mobs]\nmax_zombies = 3\n").unwrap();
+        assert_eq!(cfg.world.time, 18000);
         assert!(cfg.mobs.enabled);
         assert_eq!(cfg.mobs.max_animals, 24);
         assert_eq!(cfg.mobs.max_zombies, 3);
         assert_eq!(cfg.mobs.spawn_interval_secs, 5);
         cfg.validate().unwrap();
+
+        let mut invalid_time = Config::default();
+        invalid_time.world.time = 24_000;
+        assert!(invalid_time.validate().is_err());
 
         let mut invalid = Config::default();
         invalid.mobs.spawn_interval_secs = 0;

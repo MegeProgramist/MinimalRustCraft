@@ -23,7 +23,7 @@ use mc_proto_java::play::{
 use mc_proto_java::vanilla_data::{
     ATTRIBUTE_BLOCK_INTERACTION_RANGE, ATTRIBUTE_ENTITY_INTERACTION_RANGE,
     ATTRIBUTE_MOVEMENT_SPEED, BLOCK_STATE_AIR, DAMAGE_TYPE_PLAYER_ATTACK, DIMENSION_TYPE_OVERWORLD,
-    ENTITY_TYPE_ITEM, ENTITY_TYPE_PLAYER, WORLD_CLOCK_OVERWORLD, WORLD_CLOCK_THE_END,
+    ENTITY_TYPE_ITEM, ENTITY_TYPE_PLAYER,
 };
 use mc_proto_java::ProtocolError;
 use serde_json::json;
@@ -622,16 +622,7 @@ async fn run_play(
         "player info update",
     )
     .await?;
-    let time_clocks = [
-        (WORLD_CLOCK_OVERWORLD, 1000i64, 0.0f32, 1.0f32),
-        (WORLD_CLOCK_THE_END, 1000, 0.0, 1.0),
-    ];
-    send_play_frame(
-        &mut write_half,
-        &play::encode_update_time(0, &time_clocks),
-        "update time",
-    )
-    .await?;
+    send_play_frame(&mut write_half, &state.time_packet(), "update time").await?;
     send_play_frame(
         &mut write_half,
         &play::encode_set_default_spawn_position(
@@ -1362,16 +1353,7 @@ async fn handle_respawn(
         "chunk cache radius",
     )
     .await?;
-    let time_clocks = [
-        (WORLD_CLOCK_OVERWORLD, 1000i64, 0.0f32, 1.0f32),
-        (WORLD_CLOCK_THE_END, 1000, 0.0, 1.0),
-    ];
-    send_play_frame(
-        writer,
-        &play::encode_update_time(0, &time_clocks),
-        "update time",
-    )
-    .await?;
+    send_play_frame(writer, &state.time_packet(), "update time").await?;
     send_play_frame(
         writer,
         &play::encode_chunk_batch_start(),

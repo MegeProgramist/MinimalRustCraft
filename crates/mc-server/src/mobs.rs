@@ -26,6 +26,9 @@ const TICK_DT: f64 = 0.05;
 const GRAVITY: f64 = 32.0;
 const TERMINAL_VELOCITY: f64 = -60.0;
 const JUMP_VELOCITY: f64 = 9.2;
+const ATTACK_KNOCKBACK_SPEED: f64 = 10.0;
+const KNOCKBACK_DAMPING: f64 = 0.75;
+const KNOCKBACK_MIN_SPEED: f64 = 0.05;
 
 const MOB_VIEW_RANGE: f64 = 64.0;
 const MOB_DESPAWN_RANGE: f64 = 96.0;
@@ -142,7 +145,9 @@ pub struct Mob {
     pub pitch: f32,
     pub health: f32,
     pub on_ground: bool,
+    velocity_x: f64,
     velocity_y: f64,
+    velocity_z: f64,
     home_x: f64,
     home_z: f64,
     wander_target: Option<(f64, f64)>,
@@ -172,7 +177,9 @@ impl Mob {
             pitch: 0.0,
             health: kind.max_health(),
             on_ground: false,
+            velocity_x: 0.0,
             velocity_y: 0.0,
+            velocity_z: 0.0,
             home_x: x,
             home_z: z,
             wander_target: None,
@@ -279,10 +286,9 @@ pub async fn serve(
     state: Arc<ServerState>,
     mut shutdown: watch::Receiver<bool>,
 ) -> Result<(), ServerError> {
-    if !state.config.mobs.enabled {
+    let mobs_enabled = state.config.mobs.enabled;
+    if !mobs_enabled {
         tracing::info!("Mobs disabled by configuration");
-        wait_for_shutdown(&mut shutdown).await;
-        return Ok(());
     }
     let mut ticker = tokio::time::interval(TICK_INTERVAL);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -290,7 +296,12 @@ pub async fn serve(
     loop {
         tokio::select! {
             _ = wait_for_shutdown(&mut shutdown) => return Ok(()),
-            _ = ticker.tick() => state.tick_mobs().await,
+            _ = ticker.tick() => {
+                state.tick_world_time().await;
+                if mobs_enabled {
+                    state.tick_mobs().await;
+                }
+            }
         }
     }
 }
@@ -337,6 +348,19 @@ impl ServerState {
                 mobs.remove(&entity_id);
                 drops
             } else {
+                let dx = mob.x - attacker_x;
+                let dz = mob.z - attacker_z;
+                let dist_sq = dx * dx + dz * dz;
+                let (dir_x, dir_z) = if dist_sq > 1e-6 {
+                    let len = dist_sq.sqrt();
+                    (dx / len, dz / len)
+                } else {
+                    let yaw_rad = f64::from(mob.yaw).to_radians();
+                    (-yaw_rad.sin(), yaw_rad.cos())
+                };
+                mob.velocity_x = dir_x * ATTACK_KNOCKBACK_SPEED;
+                mob.velocity_z = dir_z * ATTACK_KNOCKBACK_SPEED;
+                mob.wander_target = None;
                 Vec::new()
             };
             (kind, x, y, z, yaw, health, killed, drops)
@@ -387,6 +411,7 @@ impl ServerState {
     /// and zombie attacks.
     pub async fn tick_mobs(&self) {
         let players = self.combat_players().await;
+        let is_night = self.is_night();
         let mut pending_attacks = Vec::new();
 
         {
@@ -427,7 +452,7 @@ impl ServerState {
                 if *spawn_cooldown_ticks > 0 {
                     *spawn_cooldown_ticks -= 1;
                 } else {
-                    spawn_cycle(self, mobs, rng, &players);
+                    spawn_cycle(self, mobs, rng, &players, is_night);
                     let interval_ticks = self
                         .config
                         .mobs
@@ -557,6 +582,7 @@ fn spawn_cycle(
     mobs: &mut HashMap<i32, Mob>,
     rng: &mut MobRng,
     players: &[CombatPlayer],
+    is_night: bool,
 ) {
     let config = &state.config.mobs;
     let animal_count = mobs.values().filter(|mob| !mob.kind.is_zombie()).count() as u32;
@@ -576,7 +602,7 @@ fn spawn_cycle(
     }
 
     let zombie_count = mobs.values().filter(|mob| mob.kind.is_zombie()).count() as u32;
-    if zombie_count < config.max_zombies {
+    if is_night && zombie_count < config.max_zombies {
         let attempts = (config.max_zombies - zombie_count).min(2);
         for _ in 0..attempts {
             let Some((x, y, z)) = spawn_point_near_player(&state.world, players, mobs, rng) else {
@@ -727,6 +753,39 @@ fn tick_one_mob(
         }
     }
 
+    // Knockback impulse: slide away from the attacker, stopping at solid
+    // blocks and shorelines, then decay exponentially.
+    if mob.velocity_x != 0.0 {
+        let nx = mob.x + mob.velocity_x * TICK_DT;
+        if is_water_ahead(world, nx, mob.y, mob.z) || !can_occupy(world, nx, mob.y, mob.z, mob.kind)
+        {
+            mob.velocity_x = 0.0;
+        } else {
+            mob.x = nx;
+        }
+    }
+    if mob.velocity_z != 0.0 {
+        let nz = mob.z + mob.velocity_z * TICK_DT;
+        if is_water_ahead(world, mob.x, mob.y, nz) || !can_occupy(world, mob.x, mob.y, nz, mob.kind)
+        {
+            mob.velocity_z = 0.0;
+        } else {
+            mob.z = nz;
+        }
+    }
+    if mob.velocity_x != 0.0 {
+        mob.velocity_x *= KNOCKBACK_DAMPING;
+        if mob.velocity_x.abs() < KNOCKBACK_MIN_SPEED {
+            mob.velocity_x = 0.0;
+        }
+    }
+    if mob.velocity_z != 0.0 {
+        mob.velocity_z *= KNOCKBACK_DAMPING;
+        if mob.velocity_z.abs() < KNOCKBACK_MIN_SPEED {
+            mob.velocity_z = 0.0;
+        }
+    }
+
     mob.velocity_y = (mob.velocity_y - GRAVITY * TICK_DT).max(TERMINAL_VELOCITY);
     let next_y = mob.y + mob.velocity_y * TICK_DT;
     let half_width = mob.kind.half_width();
@@ -859,11 +918,16 @@ mod tests {
     use mc_core::Config;
     use tokio::sync::mpsc;
 
-    use crate::state::{Outbound, PlayerEntry, PlayerView};
+    use crate::state::{is_night_time, Outbound, PlayerEntry, PlayerView};
 
     async fn test_state(max_animals: u32, max_zombies: u32) -> Arc<ServerState> {
+        test_state_at_time(max_animals, max_zombies, 18_000).await
+    }
+
+    async fn test_state_at_time(max_animals: u32, max_zombies: u32, time: u32) -> Arc<ServerState> {
         let mut config = Config::default();
         config.world.seed = 42;
+        config.world.time = time;
         config.mobs.max_animals = max_animals;
         config.mobs.max_zombies = max_zombies;
         Arc::new(ServerState::new(config).expect("valid test config"))
@@ -1151,6 +1215,82 @@ mod tests {
             .damage_mob(cow_id, 1.0, player_eid, spawn.x, spawn.z)
             .await
             .is_none());
+    }
+
+    #[tokio::test]
+    async fn zombies_spawn_only_at_night() {
+        assert!(!is_night_time(0));
+        assert!(!is_night_time(12_999));
+        assert!(is_night_time(13_000));
+        assert!(is_night_time(18_000));
+        assert!(is_night_time(22_999));
+        assert!(!is_night_time(23_000));
+        assert!(!is_night_time(24_000 + 1_000));
+
+        let state = test_state_at_time(0, 1, 1_000).await;
+        let (_uuid, _player_eid, _rx) = add_player(&state, "Farmer", 0).await;
+        state.tick_mobs().await;
+        assert!(
+            state.mobs.snapshot().await.is_empty(),
+            "no zombies should spawn during the day"
+        );
+
+        state.set_world_time(18_000);
+        state.mobs.store.write().await.spawn_cooldown_ticks = 0;
+        state.tick_mobs().await;
+        let mobs = state.mobs.snapshot().await;
+        assert_eq!(mobs.len(), 1);
+        assert!(mobs[0].kind.is_zombie());
+    }
+
+    #[tokio::test]
+    async fn world_time_advances_and_syncs_clients() {
+        let state = test_state_at_time(0, 0, 1_000).await;
+        let (_uuid, _player_eid, mut rx) = add_player(&state, "Watcher", 0).await;
+        assert_eq!(state.day_time(), 1_000);
+        for _ in 0..19 {
+            state.tick_world_time().await;
+        }
+        assert!(drain_packet_ids(&mut rx).is_empty());
+        state.tick_world_time().await;
+        assert_eq!(state.day_time(), 1_020);
+        assert!(drain_packet_ids(&mut rx).contains(&0x73));
+    }
+
+    #[tokio::test]
+    async fn mob_knockback_pushes_away_from_attacker() {
+        let state = test_state(0, 0).await;
+        let (_uuid, player_eid, _rx) = add_player(&state, "Hunter", 0).await;
+        let spawn = state.spawn;
+        let mut rng = MobRng::new(21);
+        let cow_id = state.allocate_entity_id();
+        let x = spawn.x;
+        let y = spawn.y + 5.0;
+        let z = spawn.z;
+        let mut cow = Mob::new(cow_id, MobKind::Cow, x, y, z, 0.0, &mut rng);
+        cow.wander_timer = u32::MAX;
+        state.mobs.store.write().await.mobs.insert(cow_id, cow);
+
+        let hit = state
+            .damage_mob(cow_id, 2.0, player_eid, x - 1.0, z)
+            .await
+            .expect("cow hit");
+        assert!(!hit.killed);
+        {
+            let store = state.mobs.store.read().await;
+            let cow = store.mobs.get(&cow_id).expect("cow still alive");
+            assert!(cow.velocity_x > 0.0);
+            assert!(cow.velocity_z.abs() < 1e-6);
+        }
+
+        for _ in 0..4 {
+            state.tick_mobs().await;
+        }
+        let (after_x, _after_y, _after_z) = state.mobs.position(cow_id).await.expect("cow alive");
+        assert!(
+            after_x > x + 0.5,
+            "cow should be knocked back from {x} to {after_x}"
+        );
     }
 
     #[tokio::test]

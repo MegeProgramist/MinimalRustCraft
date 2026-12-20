@@ -1,19 +1,33 @@
 //! Shared runtime state for all edition frontends.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicI64, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mc_core::{Config, ConfigError};
 use mc_proto_java::play::{self, ItemStack};
-use mc_proto_java::vanilla_data::{ENTITY_TYPE_ITEM, ENTITY_TYPE_PLAYER};
+use mc_proto_java::vanilla_data::{
+    ENTITY_TYPE_ITEM, ENTITY_TYPE_PLAYER, WORLD_CLOCK_OVERWORLD, WORLD_CLOCK_THE_END,
+};
 use mc_world::SpawnPoint;
 use tokio::sync::{broadcast, mpsc, RwLock};
 use uuid::Uuid;
 
 use crate::mobs::MobManager;
 use crate::world::World;
+
+/// Length of a full Minecraft day/night cycle in ticks.
+pub const WORLD_DAY_TICKS: i64 = 24_000;
+/// Zombies spawn only during the night part of the clock (13000..23000).
+pub const WORLD_NIGHT_START: i64 = 13_000;
+pub const WORLD_NIGHT_END: i64 = 23_000;
+/// Overworld time sync interval while the 20 TPS tick loop is running.
+const TIME_SYNC_INTERVAL_TICKS: i64 = 20;
+
+pub fn is_night_time(day_time: i64) -> bool {
+    (WORLD_NIGHT_START..WORLD_NIGHT_END).contains(&day_time.rem_euclid(WORLD_DAY_TICKS))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Edition {
@@ -133,6 +147,7 @@ pub struct ServerState {
     java_online: AtomicU32,
     bedrock_online: AtomicU32,
     next_entity_id: AtomicI32,
+    world_time: AtomicI64,
     chat_tx: broadcast::Sender<ChatBroadcast>,
     players: RwLock<HashMap<Uuid, PlayerEntry>>,
     dropped_items: RwLock<HashMap<i32, DroppedItem>>,
@@ -144,6 +159,7 @@ impl ServerState {
         let guid = Uuid::new_v4().as_u128() as u64;
         let (chat_tx, _) = broadcast::channel(128);
         let world_seed = config.world.seed;
+        let initial_time = i64::from(config.world.time);
         let world = Arc::new(World::new(world_seed));
         let spawn = world.spawn();
         let spawn_chunk_x = (spawn.x.floor() as i32).div_euclid(16);
@@ -161,6 +177,7 @@ impl ServerState {
             java_online: AtomicU32::new(0),
             bedrock_online: AtomicU32::new(0),
             next_entity_id: AtomicI32::new(1),
+            world_time: AtomicI64::new(initial_time),
             chat_tx,
             players: RwLock::new(HashMap::new()),
             dropped_items: RwLock::new(HashMap::new()),
@@ -169,6 +186,42 @@ impl ServerState {
 
     pub fn subscribe_chat(&self) -> broadcast::Receiver<ChatBroadcast> {
         self.chat_tx.subscribe()
+    }
+
+    /// Total world age in ticks (used for the `Set Time` game-time field).
+    pub fn world_time(&self) -> i64 {
+        self.world_time.load(Ordering::Relaxed)
+    }
+
+    /// Current time of day in `0..WORLD_DAY_TICKS`.
+    pub fn day_time(&self) -> i64 {
+        self.world_time().rem_euclid(WORLD_DAY_TICKS)
+    }
+
+    pub fn is_night(&self) -> bool {
+        is_night_time(self.day_time())
+    }
+
+    pub fn set_world_time(&self, ticks: i64) {
+        self.world_time.store(ticks, Ordering::Relaxed);
+    }
+
+    /// `Set Time` packet (0x73) for the current overworld time of day.
+    pub fn time_packet(&self) -> Vec<u8> {
+        let time_clocks = [
+            (WORLD_CLOCK_OVERWORLD, self.day_time(), 0.0f32, 1.0f32),
+            (WORLD_CLOCK_THE_END, 1000, 0.0, 1.0),
+        ];
+        play::encode_update_time(self.world_time(), &time_clocks)
+    }
+
+    /// Advance the world clock by one tick and resync Java clients once per
+    /// second (vanilla also refreshes time roughly every 20 ticks).
+    pub async fn tick_world_time(&self) {
+        let age = self.world_time.fetch_add(1, Ordering::Relaxed) + 1;
+        if age.rem_euclid(TIME_SYNC_INTERVAL_TICKS) == 0 {
+            self.send_java_to_all(self.time_packet()).await;
+        }
     }
 
     pub fn broadcast_chat(&self, message: ChatBroadcast) {
