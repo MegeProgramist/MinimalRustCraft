@@ -1,6 +1,8 @@
 //! Shared configuration and protocol constants for the server core.
 
+use std::collections::hash_map::RandomState;
 use std::fs;
+use std::hash::{BuildHasher, Hasher};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
 
@@ -118,7 +120,8 @@ pub struct WorldConfig {
     pub name: String,
     pub gamemode: String,
     pub view_distance: u8,
-    /// World generation seed.
+    /// World generation seed. `0` (or omitted) makes `Config::load_or_create`
+    /// generate a random seed at startup and persist it into the config file.
     pub seed: i64,
 }
 
@@ -147,12 +150,35 @@ impl Default for LoggingConfig {
     }
 }
 
+/// Generate a fresh, non-zero positive world seed using OS-backed hasher
+/// entropy (`RandomState` is seeded by the operating system).
+pub fn random_seed() -> i64 {
+    let mut mixed = 0u64;
+    for round in 0u64..4 {
+        let mut hasher = RandomState::new().build_hasher();
+        hasher.write_u64(round);
+        mixed = mixed.rotate_left(17) ^ hasher.finish();
+    }
+    let seed = mixed & (i64::MAX as u64);
+    if seed == 0 {
+        1
+    } else {
+        seed as i64
+    }
+}
+
 impl Config {
     /// Load a TOML configuration, creating a documented default file if absent.
+    ///
+    /// A zero or omitted `world.seed` means "generate a random seed on startup":
+    /// a fresh random seed is written into the configuration file so restarts
+    /// keep the same world. Explicit non-zero seeds are left untouched.
     pub fn load_or_create(path: impl AsRef<Path>) -> Result<Self, ConfigError> {
         let path = path.as_ref();
         if !path.exists() {
-            let config = Self::default();
+            let mut config = Self::default();
+            config.world.seed = random_seed();
+            config.validate()?;
             config.save(path)?;
             return Ok(config);
         }
@@ -161,8 +187,12 @@ impl Config {
             path: path.display().to_string(),
             source,
         })?;
-        let config: Self = toml::from_str(&raw)?;
+        let mut config: Self = toml::from_str(&raw)?;
         config.validate()?;
+        if config.world.seed == 0 {
+            config.world.seed = random_seed();
+            config.save(path)?;
+        }
         Ok(config)
     }
 
@@ -280,5 +310,51 @@ mod tests {
     fn unknown_keys_are_rejected() {
         let res: Result<Config, _> = toml::from_str("[server]\nprot = 123\n");
         assert!(res.is_err());
+    }
+
+    fn temp_config_path(label: &str) -> std::path::PathBuf {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir().join(format!(
+            "mc-core-{label}-{}-{unique}.toml",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn missing_config_gets_a_persisted_random_seed() {
+        let path = temp_config_path("missing");
+        let _ = fs::remove_file(&path);
+        let cfg = Config::load_or_create(&path).unwrap();
+        assert_ne!(cfg.world.seed, 0);
+        assert!(cfg.world.seed > 0);
+        let reloaded = Config::load_or_create(&path).unwrap();
+        assert_eq!(reloaded.world.seed, cfg.world.seed);
+        assert!(reloaded.world.seed > 0);
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn zero_seed_is_replaced_and_nonzero_seed_is_kept() {
+        let path = temp_config_path("seed");
+        fs::write(&path, "[world]\nseed = 0\n").unwrap();
+        let cfg = Config::load_or_create(&path).unwrap();
+        assert_ne!(cfg.world.seed, 0);
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains(&format!("seed = {}", cfg.world.seed)));
+
+        fs::write(&path, "[world]\nseed = 42\n").unwrap();
+        let kept = Config::load_or_create(&path).unwrap();
+        assert_eq!(kept.world.seed, 42);
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn random_seeds_are_nonzero_and_varied() {
+        let a = random_seed();
+        let b = random_seed();
+        assert!(a > 0 && b > 0);
+        assert_ne!(a, b);
     }
 }

@@ -134,8 +134,8 @@ Component (NBT) и соединение закрывается.
 x/y/z/yaw/pitch), `move_player_pos` (0x1E), `move_player_pos_rot` (0x1F),
 `move_player_rot` (0x20), `move_player_status_only` (0x21),
 `chunk_batch_received` (0x0B), `client_command` (0x0C), `client_tick_end`
-(0x0D), `client_information` (0x0E), `keep_alive` (0x1C), `ping_request`
-(0x26), `player_abilities` (0x28), `player_action` (0x29),
+(0x0D), `client_information` (0x0E), `container_click` (0x12), `keep_alive`
+(0x1C), `ping_request` (0x26), `player_abilities` (0x28), `player_action` (0x29),
 `player_command` (0x2A), `player_input` (0x2B), `player_loaded` (0x2C),
 `pong` (0x2D), `set_carried_item` (0x36),
 `set_creative_mode_slot` (0x39), `use_item_on` (0x42), `use_item` (0x43),
@@ -216,8 +216,20 @@ VarInt индекса биома). Block entities пусты.
   число удаляемых компонентов VarInt (0). Для готовых блоков компонентов нет.
 - `Set Carried Item` (0x36): Slot Short 0–8 — сервер запоминает выбранный
   слот hotbar. `Set Creative Mode Slot` (0x39): Slot Short, Slot Data —
-  creative-клиент кладёт предмет в слот (slot -1 = выброс, пока
-  игнорируется; стеки с ненулевыми components не поддерживаются).
+  creative-клиент кладёт предмет в слот 0–45; `slot = -1` означает выброс
+  предмета из creative-инвентаря (сервер спавнит item-сущность с задержкой
+  подбора 2 с, сам инвентарь не меняется). Стеки с ненулевыми components не
+  поддерживаются.
+- `Click Container` (0x12, serverbound): Window ID VarInt, State ID VarInt,
+  Slot Short, Button Byte, Mode VarInt, Prefixed Array(128) изменённых слотов
+  (`Slot Short` + `Hashed Slot`) и `Hashed Slot` предмета на курсоре.
+  `Hashed Slot`: `has_item` Bool; если true — Item ID VarInt, Count VarInt,
+  Prefixed Array добавленных компонентов (`data_component_type` VarInt +
+  CRC32C Int) и Prefixed Array ID удалённых компонентов. Сервер разбирает
+  заголовок и корректно пропускает hashed-слоты; обрабатывается window 0,
+  mode 4 (клавиша выброса): button 0 — выбросить 1 предмет из слота 0–45,
+  button 1 (`Ctrl+Q`) — весь стак. Остальные режимы/окна/слоты пока
+  игнорируются.
 - `Use Item On` (0x42): Hand VarInt (0 main, 1 offhand), Location Position,
   Face VarInt (0:-Y, 1:+Y, 2:-Z, 3:+Z, 4:-X, 5:+X), Cursor X/Y/Z Float,
   Inside Block Bool, World Border Hit Bool, Sequence VarInt. Целевой блок =
@@ -240,11 +252,13 @@ VarInt индекса биома). Block entities пусты.
 
 ### Выбрасывание, предмет в руке и PvP (Java)
 
-- `Player Action` (0x29) status `3` = Drop item stack, `4` = Drop item:
-  берётся выбранный слот hotbar (main hand), из него удаляется весь стак или
-  1 предмет, владельцу шлётся `Set Container Slot` (0x14), а item-сущность
-  спавнится в 0.7 блока перед игроком по yaw с задержкой подбора 2 с
-  (блочный дроп — 0.5 с).
+- Выбрасывание: `Player Action` (0x29) status `3` = Drop item stack,
+  `4` = Drop item — берётся выбранный слот hotbar (main hand). Также
+  работает `Click Container` (0x12) mode 4 для любого слота 0–45 окна 0
+  (в открытом инвентаре) и `Set Creative Mode Slot` (0x39) с `slot = -1` в
+  creative. Из слота удаляется весь стак или 1 предмет, владельцу шлётся
+  `Set Container Slot` (0x14), а item-сущность спавнится в 0.7 блока перед
+  игроком по yaw с задержкой подбора 2 с (блочный дроп — 0.5 с).
 - `Set Equipment` (0x68): Entity ID VarInt, затем записи `byte slot | (0x80
   если есть продолжение)` + Slot Data; слот 0 — main hand. Сервер шлёт его
   остальным игрокам при смене выбранного слота (`Set Carried Item` 0x36),

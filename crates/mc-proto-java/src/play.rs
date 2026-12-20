@@ -62,6 +62,7 @@ pub const PLAY_SERVERBOUND_CLIENT_COMMAND: i32 = 0x0C;
 pub const PLAY_SERVERBOUND_CLIENT_TICK_END: i32 = 0x0D;
 pub const PLAY_SERVERBOUND_CLIENT_INFORMATION: i32 = 0x0E;
 pub const PLAY_SERVERBOUND_CONFIGURATION_ACKNOWLEDGED: i32 = 0x10;
+pub const PLAY_SERVERBOUND_CONTAINER_CLICK: i32 = 0x12;
 pub const PLAY_SERVERBOUND_CUSTOM_PAYLOAD: i32 = 0x16;
 pub const PLAY_SERVERBOUND_KEEP_ALIVE: i32 = 0x1C;
 pub const PLAY_SERVERBOUND_MOVE_PLAYER_POS: i32 = 0x1E;
@@ -1001,6 +1002,63 @@ pub fn decode_set_creative_mode_slot(body: &[u8]) -> Result<(i16, Option<ItemSta
     Ok((slot, item))
 }
 
+/// Serverbound `Click Container` (0x12): only the action header is needed;
+/// client-predicted changed slots and carried item are validated as hashed
+/// slots and discarded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContainerClick {
+    pub window_id: i32,
+    pub state_id: i32,
+    pub slot: i16,
+    pub button: i8,
+    pub mode: i32,
+}
+
+fn skip_hashed_slot(r: &mut Reader<'_>) -> Result<()> {
+    if !r.read_bool()? {
+        return Ok(());
+    }
+    let _item_id = r.read_varint()?;
+    let _count = r.read_varint()?;
+    let added = r.read_count(128)?;
+    for _ in 0..added {
+        let _component = r.read_varint()?;
+        let _hash = r.read_i32()?;
+    }
+    let removed = r.read_count(128)?;
+    for _ in 0..removed {
+        let _component = r.read_varint()?;
+    }
+    Ok(())
+}
+
+pub fn decode_container_click(body: &[u8]) -> Result<ContainerClick> {
+    let (id, payload) = split_packet(body)?;
+    if id != PLAY_SERVERBOUND_CONTAINER_CLICK {
+        return Err(unexpected("play", id));
+    }
+    let mut r = Reader::new(payload);
+    let window_id = r.read_varint()?;
+    let state_id = r.read_varint()?;
+    let slot = r.read_i16()?;
+    let button = r.read_i8()?;
+    let mode = r.read_varint()?;
+    let changed_slots = r.read_count(128)?;
+    for _ in 0..changed_slots {
+        let _slot = r.read_i16()?;
+        skip_hashed_slot(&mut r)?;
+    }
+    skip_hashed_slot(&mut r)?; // carried item
+    r.finish()?;
+    Ok(ContainerClick {
+        window_id,
+        state_id,
+        slot,
+        button,
+        mode,
+    })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct UseItemOn {
     pub hand: i32,
@@ -1517,6 +1575,35 @@ mod tests {
         w.write_f32(-30.0);
         let use_item = decode_use_item(w.as_slice()).unwrap();
         assert_eq!(use_item.sequence, 9);
+
+        let mut w = Writer::new();
+        w.write_varint(PLAY_SERVERBOUND_CONTAINER_CLICK);
+        w.write_varint(0);
+        w.write_varint(1);
+        w.write_i16(36);
+        w.write_u8(1);
+        w.write_varint(4);
+        w.write_varint(1);
+        w.write_i16(37);
+        w.write_bool(true);
+        w.write_varint(55);
+        w.write_varint(2);
+        w.write_varint(1);
+        w.write_varint(7);
+        w.write_i32(0x1234_5678);
+        w.write_varint(0);
+        w.write_bool(false);
+        let click = decode_container_click(w.as_slice()).unwrap();
+        assert_eq!(
+            click,
+            ContainerClick {
+                window_id: 0,
+                state_id: 1,
+                slot: 36,
+                button: 1,
+                mode: 4,
+            }
+        );
     }
 
     #[test]

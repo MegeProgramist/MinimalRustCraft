@@ -35,7 +35,7 @@ use tokio::sync::{broadcast, mpsc, watch};
 use tokio::time::{timeout, MissedTickBehavior};
 use uuid::Uuid;
 
-use crate::inventory::Inventory;
+use crate::inventory::{Inventory, PLAYER_INVENTORY_SLOTS};
 use crate::shutdown::wait_for_shutdown;
 use crate::state::{
     ChatBroadcast, Edition, OnlineGuard, Outbound, PlayerEntry, PlayerMovement, PlayerView,
@@ -1044,7 +1044,27 @@ async fn broadcast_swing(state: &ServerState, play_state: &mut PlayState, uuid: 
     state.send_java_to_others(*uuid, packet).await;
 }
 
-async fn handle_drop_item(
+async fn spawn_player_drop(
+    state: &ServerState,
+    play_state: &PlayState,
+    item_id: i32,
+    count: i32,
+    pickup_delay: Duration,
+) {
+    if item_id <= 0 || count <= 0 {
+        return;
+    }
+    let (px, py, pz) = play_state.position;
+    let yaw_rad = f64::from(play_state.yaw).to_radians();
+    let drop_x = px - yaw_rad.sin() * 0.7;
+    let drop_z = pz + yaw_rad.cos() * 0.7;
+    state
+        .spawn_dropped_item_delayed(item_id, count, drop_x, py + 0.25, drop_z, pickup_delay)
+        .await;
+}
+
+async fn drop_from_slot(
+    slot_idx: usize,
     all: bool,
     state: &ServerState,
     play_state: &mut PlayState,
@@ -1055,9 +1075,6 @@ async fn handle_drop_item(
     if play_state.game_mode == 3 {
         return Ok(());
     }
-    let Some(slot_idx) = play_state.inventory.hand_slot(0) else {
-        return Ok(());
-    };
     let Some(stack) = play_state.inventory.slot(slot_idx) else {
         return Ok(());
     };
@@ -1073,27 +1090,62 @@ async fn handle_drop_item(
     )
     .await?;
     sync_held_item(state, play_state, uuid).await;
-    let (px, py, pz) = play_state.position;
-    let yaw_rad = f64::from(play_state.yaw).to_radians();
-    let drop_x = px - yaw_rad.sin() * 0.7;
-    let drop_z = pz + yaw_rad.cos() * 0.7;
-    state
-        .spawn_dropped_item_delayed(
-            removed.item_id,
-            removed.count,
-            drop_x,
-            py + 0.25,
-            drop_z,
-            DROP_PICKUP_DELAY,
-        )
-        .await;
+    spawn_player_drop(
+        state,
+        play_state,
+        removed.item_id,
+        removed.count,
+        DROP_PICKUP_DELAY,
+    )
+    .await;
     tracing::info!(
         player = %player_name,
+        slot = slot_idx,
         item_id = removed.item_id,
         count = removed.count,
         "item dropped"
     );
     Ok(())
+}
+
+async fn handle_drop_item(
+    all: bool,
+    state: &ServerState,
+    play_state: &mut PlayState,
+    uuid: &Uuid,
+    player_name: &str,
+    writer: &mut OwnedWriteHalf,
+) -> Result<(), ConnectionError> {
+    let Some(slot_idx) = play_state.inventory.hand_slot(0) else {
+        return Ok(());
+    };
+    drop_from_slot(slot_idx, all, state, play_state, uuid, player_name, writer).await
+}
+
+async fn handle_container_click(
+    click: play::ContainerClick,
+    state: &ServerState,
+    play_state: &mut PlayState,
+    uuid: &Uuid,
+    player_name: &str,
+    writer: &mut OwnedWriteHalf,
+) -> Result<(), ConnectionError> {
+    if click.window_id != 0 || click.mode != 4 {
+        return Ok(());
+    }
+    if !matches!(click.button, 0 | 1) || !(0..PLAYER_INVENTORY_SLOTS as i16).contains(&click.slot) {
+        return Ok(());
+    }
+    drop_from_slot(
+        click.slot as usize,
+        click.button == 1,
+        state,
+        play_state,
+        uuid,
+        player_name,
+        writer,
+    )
+    .await
 }
 
 async fn handle_attack(
@@ -1714,16 +1766,35 @@ async fn handle_play_packet(
         play::PLAY_SERVERBOUND_SET_CREATIVE_MODE_SLOT => {
             match play::decode_set_creative_mode_slot(frame) {
                 Ok((slot, item)) => {
-                    if play_state.game_mode == 1 && (0..46).contains(&slot) {
-                        let index = slot as usize;
-                        play_state.inventory.set_slot(index, item);
-                        send_play_frame(
-                            writer,
-                            &play::encode_set_container_slot(0, 1, slot, item),
-                            "creative inventory slot",
-                        )
-                        .await?;
-                        sync_held_item(state, play_state, uuid).await;
+                    if play_state.game_mode == 1 {
+                        if slot == -1 {
+                            if let Some(item) = item {
+                                spawn_player_drop(
+                                    state,
+                                    play_state,
+                                    item.item_id,
+                                    item.count,
+                                    DROP_PICKUP_DELAY,
+                                )
+                                .await;
+                                tracing::info!(
+                                    player = %player_name,
+                                    item_id = item.item_id,
+                                    count = item.count,
+                                    "creative item dropped"
+                                );
+                            }
+                        } else if (0..PLAYER_INVENTORY_SLOTS as i16).contains(&slot) {
+                            let index = slot as usize;
+                            play_state.inventory.set_slot(index, item);
+                            send_play_frame(
+                                writer,
+                                &play::encode_set_container_slot(0, 1, slot, item),
+                                "creative inventory slot",
+                            )
+                            .await?;
+                            sync_held_item(state, play_state, uuid).await;
+                        }
                     }
                 }
                 Err(error) => {
@@ -1837,6 +1908,10 @@ async fn handle_play_packet(
         }
         play::PLAY_SERVERBOUND_CONFIGURATION_ACKNOWLEDGED => {
             play::decode_configuration_acknowledged(frame)?;
+        }
+        play::PLAY_SERVERBOUND_CONTAINER_CLICK => {
+            let click = play::decode_container_click(frame)?;
+            handle_container_click(click, state, play_state, uuid, player_name, writer).await?;
         }
         play::PLAY_SERVERBOUND_CHAT_MESSAGE => {
             let message = play::decode_chat_message(frame)?;

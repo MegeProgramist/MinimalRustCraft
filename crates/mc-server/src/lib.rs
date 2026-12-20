@@ -59,6 +59,7 @@ pub async fn run(config: Config, mut shutdown: watch::Receiver<bool>) -> Result<
 
     tracing::info!(
         world = %state.config.world.name,
+        seed = state.world.seed(),
         gamemode = %state.config.world.gamemode,
         view_distance = state.config.world.view_distance,
         "server core started"

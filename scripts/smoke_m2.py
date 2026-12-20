@@ -456,6 +456,18 @@ class JavaClient:
             + encode_varint(0),
         )
 
+    def send_container_drop(self, slot: int, all_items: bool = False) -> None:
+        payload = (
+            encode_varint(0)  # window 0: player inventory
+            + encode_varint(1)  # state id
+            + struct.pack(">h", slot)
+            + bytes([1 if all_items else 0])
+            + encode_varint(4)  # mode 4: drop key
+            + encode_varint(0)  # no client-predicted changed slots
+            + b"\x00"  # carried item: has_item = false
+        )
+        self.send(0x12, payload)
+
     def send_client_command(self, action: int) -> None:
         self.send(0x0C, encode_varint(action))
 
@@ -1252,6 +1264,40 @@ def test_full_join(args: argparse.Namespace) -> None:
                 timeout=3.0,
             )
         print("java Q drop: ok (item entity + hand/equipment sync)")
+
+        # ----- Inventory Click Container drop and creative slot -1 drop -----
+        def has_item_drop(client, expected_item, expected_count):
+            return any(
+                entries
+                and entries[0][0] == 8
+                and entries[0][2] == (expected_item, expected_count)
+                for eid in item_entities(client)
+                for entries in item_meta(client, eid)
+            )
+
+        alice.send_creative_slot(38, item_id=55, count=5)  # dirt
+        alice.pump(until=lambda: alice.inventory.get(38) == (55, 5), timeout=3.0)
+        alice.send_container_drop(38, all_items=False)
+        alice.pump(until=lambda: alice.inventory.get(38) == (55, 4), timeout=3.0)
+        for client in (alice, bob):
+            client.pump(
+                until=lambda c=client: has_item_drop(c, 55, 1), timeout=3.0
+            )
+        alice.send_container_drop(38, all_items=True)
+        alice.pump(until=lambda: 38 not in alice.inventory, timeout=3.0)
+        for client in (alice, bob):
+            client.pump(
+                until=lambda c=client: has_item_drop(c, 55, 4), timeout=3.0
+            )
+        alice.send_creative_slot(-1, item_id=1, count=3)
+        for client in (alice, bob):
+            client.pump(
+                until=lambda c=client: has_item_drop(c, 1, 3), timeout=3.0
+            )
+        assert alice.inventory.get(37) == (1, 1)
+        print(
+            "java inventory drop: ok (Click Container Q/Ctrl+Q and creative slot -1)"
+        )
 
         # ----- PvP: attack, health, death message and respawn -----
         before_events = len(alice.game_events)
