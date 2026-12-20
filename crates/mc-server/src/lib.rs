@@ -3,6 +3,7 @@
 pub mod bedrock;
 pub mod inventory;
 pub mod java;
+pub mod mobs;
 pub mod shutdown;
 pub mod state;
 pub mod world;
@@ -56,6 +57,7 @@ pub async fn run(config: Config, mut shutdown: watch::Receiver<bool>) -> Result<
         })
     };
     let mut bedrock_task = bedrock_task;
+    let mut mob_task = tokio::spawn(mobs::serve(Arc::clone(&state), shutdown.clone()));
 
     tracing::info!(
         world = %state.config.world.name,
@@ -66,28 +68,48 @@ pub async fn run(config: Config, mut shutdown: watch::Receiver<bool>) -> Result<
     );
 
     let mut exit_reason: Option<Result<(), ServerError>> = None;
+    let mut java_finished = false;
+    let mut bedrock_finished = false;
+    let mut mobs_finished = false;
 
     tokio::select! {
         _ = shutdown::wait_for_shutdown(&mut shutdown) => {
             tracing::info!("shutdown requested");
         }
         joined = &mut java_task => {
+            java_finished = true;
             record_listener_exit("java", joined, &mut exit_reason);
         }
         joined = &mut bedrock_task => {
+            bedrock_finished = true;
             record_listener_exit("bedrock", joined, &mut exit_reason);
+        }
+        joined = &mut mob_task => {
+            mobs_finished = true;
+            record_listener_exit("mobs", joined, &mut exit_reason);
         }
     }
 
     // Stop every listener promptly even when only one of them failed.
-    if !java_task.is_finished() {
-        java_task.abort();
+    // JoinHandles whose branch completed in `select!` must not be polled again.
+    if !java_finished {
+        if !java_task.is_finished() {
+            java_task.abort();
+        }
+        let _ = java_task.await;
     }
-    let _ = java_task.await;
-    if !bedrock_task.is_finished() {
-        bedrock_task.abort();
+    if !bedrock_finished {
+        if !bedrock_task.is_finished() {
+            bedrock_task.abort();
+        }
+        let _ = bedrock_task.await;
     }
-    let _ = bedrock_task.await;
+    if !mobs_finished {
+        if !mob_task.is_finished() {
+            mob_task.abort();
+        }
+        let _ = mob_task.await;
+    }
 
     match exit_reason {
         Some(result) => result,

@@ -50,6 +50,7 @@ pub struct Config {
     pub server: JavaConfig,
     pub bedrock: BedrockConfig,
     pub world: WorldConfig,
+    pub mobs: MobsConfig,
     pub logging: LoggingConfig,
 }
 
@@ -132,6 +133,26 @@ impl Default for WorldConfig {
             gamemode: "survival".to_owned(),
             view_distance: 8,
             seed: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct MobsConfig {
+    pub enabled: bool,
+    pub max_animals: u32,
+    pub max_zombies: u32,
+    pub spawn_interval_secs: u64,
+}
+
+impl Default for MobsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_animals: 24,
+            max_zombies: 12,
+            spawn_interval_secs: 5,
         }
     }
 }
@@ -264,6 +285,21 @@ impl Config {
                 "world.view_distance must be between 2 and 32".to_owned(),
             ));
         }
+        if self.mobs.max_animals > 512 {
+            return Err(ConfigError::Invalid(
+                "mobs.max_animals must be at most 512".to_owned(),
+            ));
+        }
+        if self.mobs.max_zombies > 512 {
+            return Err(ConfigError::Invalid(
+                "mobs.max_zombies must be at most 512".to_owned(),
+            ));
+        }
+        if !(1..=3600).contains(&self.mobs.spawn_interval_secs) {
+            return Err(ConfigError::Invalid(
+                "mobs.spawn_interval_secs must be between 1 and 3600".to_owned(),
+            ));
+        }
         if self.logging.level.trim().is_empty() {
             return Err(ConfigError::Invalid(
                 "logging.level must not be empty".to_owned(),
@@ -293,6 +329,10 @@ mod tests {
         assert_eq!(cfg.server.motd, "Hello");
         assert_eq!(cfg.bedrock.port, 19132);
         assert_eq!(cfg.world.name, "world");
+        assert!(cfg.mobs.enabled);
+        assert_eq!(cfg.mobs.max_animals, 24);
+        assert_eq!(cfg.mobs.max_zombies, 12);
+        assert_eq!(cfg.mobs.spawn_interval_secs, 5);
         cfg.validate().unwrap();
         let text = toml::to_string_pretty(&cfg).unwrap();
         let back: Config = toml::from_str(&text).unwrap();
@@ -304,6 +344,23 @@ mod tests {
         let mut cfg = Config::default();
         cfg.server.online_mode = true;
         assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn mob_config_defaults_and_validation() {
+        let cfg: Config = toml::from_str("[mobs]\nmax_zombies = 3\n").unwrap();
+        assert!(cfg.mobs.enabled);
+        assert_eq!(cfg.mobs.max_animals, 24);
+        assert_eq!(cfg.mobs.max_zombies, 3);
+        assert_eq!(cfg.mobs.spawn_interval_secs, 5);
+        cfg.validate().unwrap();
+
+        let mut invalid = Config::default();
+        invalid.mobs.spawn_interval_secs = 0;
+        assert!(invalid.validate().is_err());
+        invalid.mobs.spawn_interval_secs = 5;
+        invalid.mobs.max_animals = 513;
+        assert!(invalid.validate().is_err());
     }
 
     #[test]

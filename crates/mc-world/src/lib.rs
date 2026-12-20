@@ -125,6 +125,7 @@ impl Biome {
 
 /// Canonical generated chunk column. Sections are stored bottom-to-top, each
 /// 4096 blocks indexed by `x + z * 16 + y * 256` (y relative to section).
+#[derive(Clone)]
 pub struct ChunkColumn {
     pub cx: i32,
     pub cz: i32,

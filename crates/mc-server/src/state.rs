@@ -12,6 +12,7 @@ use mc_world::SpawnPoint;
 use tokio::sync::{broadcast, mpsc, RwLock};
 use uuid::Uuid;
 
+use crate::mobs::MobManager;
 use crate::world::World;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,11 +69,40 @@ pub struct PlayerEntry {
     pub health: f32,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct DamageOutcome {
     pub entity_id: i32,
     pub health: f32,
     pub killed: bool,
+    pub target_name: String,
+    pub target_x: f64,
+    pub target_z: f64,
+    pub target_yaw: f32,
+}
+
+/// Source information for damage applied to a player.
+#[derive(Debug, Clone)]
+pub struct PlayerDamageSource {
+    pub damage_type: i32,
+    pub source_entity_id: Option<i32>,
+    pub attacker_x: f64,
+    pub attacker_z: f64,
+    pub attacker_label: String,
+}
+
+/// Snapshot of an online player used by mob spawning, AI and visibility.
+#[derive(Debug, Clone)]
+pub struct CombatPlayer {
+    pub uuid: Uuid,
+    pub name: String,
+    pub entity_id: i32,
+    pub edition: Edition,
+    pub game_mode: u8,
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub yaw: f32,
+    pub health: f32,
 }
 
 /// A dropped item entity tracked by the server so it can be seen by players
@@ -96,6 +126,7 @@ pub struct ServerState {
     /// RakNet server GUID, also used as the Bedrock advertisement server id.
     pub server_guid: u64,
     pub world: Arc<World>,
+    pub mobs: MobManager,
     pub spawn: SpawnPoint,
     pub spawn_chunk_x: i32,
     pub spawn_chunk_z: i32,
@@ -112,7 +143,8 @@ impl ServerState {
         config.validate()?;
         let guid = Uuid::new_v4().as_u128() as u64;
         let (chat_tx, _) = broadcast::channel(128);
-        let world = Arc::new(World::new(config.world.seed));
+        let world_seed = config.world.seed;
+        let world = Arc::new(World::new(world_seed));
         let spawn = world.spawn();
         let spawn_chunk_x = (spawn.x.floor() as i32).div_euclid(16);
         let spawn_chunk_z = (spawn.z.floor() as i32).div_euclid(16);
@@ -122,6 +154,7 @@ impl ServerState {
             // Zero is a legal GUID, but avoid it for clarity in logs/MOTD.
             server_guid: if guid == 0 { 1 } else { guid },
             world,
+            mobs: MobManager::new(world_seed),
             spawn,
             spawn_chunk_x,
             spawn_chunk_z,
@@ -296,7 +329,30 @@ impl ServerState {
 
     /// Remove a player session, returning its last snapshot.
     pub async fn unregister_player(&self, uuid: &Uuid) -> Option<PlayerView> {
-        self.players.write().await.remove(uuid).map(|p| p.view)
+        let removed = self.players.write().await.remove(uuid).map(|p| p.view);
+        self.mobs.clear_player_visibility(uuid).await;
+        removed
+    }
+
+    /// Snapshot of all online players with health for mob AI/targeting.
+    pub async fn combat_players(&self) -> Vec<CombatPlayer> {
+        self.players
+            .read()
+            .await
+            .values()
+            .map(|entry| CombatPlayer {
+                uuid: entry.view.uuid,
+                name: entry.view.name.clone(),
+                entity_id: entry.view.entity_id,
+                edition: entry.view.edition,
+                game_mode: entry.view.game_mode,
+                x: entry.view.x,
+                y: entry.view.y,
+                z: entry.view.z,
+                yaw: entry.view.yaw,
+                health: entry.health,
+            })
+            .collect()
     }
 
     /// Send a Java packet body to every connected Java player except `exclude`.
@@ -430,7 +486,61 @@ impl ServerState {
             entity_id: entry.view.entity_id,
             health: entry.health,
             killed: entry.health <= 0.0,
+            target_name: entry.view.name.clone(),
+            target_x: entry.view.x,
+            target_z: entry.view.z,
+            target_yaw: entry.view.yaw,
         })
+    }
+
+    /// Apply damage to a player and broadcast the damage/hurt/death packets.
+    pub async fn damage_player(
+        &self,
+        uuid: &Uuid,
+        amount: f32,
+        source: PlayerDamageSource,
+    ) -> Option<DamageOutcome> {
+        let outcome = self.apply_damage(uuid, amount).await?;
+        let xd = source.attacker_x - outcome.target_x;
+        let zd = source.attacker_z - outcome.target_z;
+        let hurt_yaw = (zd.atan2(xd).to_degrees() as f32) - outcome.target_yaw;
+        self.send_java_to_all(play::encode_damage_event(
+            outcome.entity_id,
+            source.damage_type,
+            source.source_entity_id,
+            source.source_entity_id,
+            None,
+        ))
+        .await;
+        self.send_java_to_all(play::encode_hurt_animation(outcome.entity_id, hurt_yaw))
+            .await;
+        self.send_java_to_player(uuid, play::encode_set_health(outcome.health, 20, 5.0))
+            .await;
+        if outcome.killed {
+            let message = format!(
+                "{} was slain by {}",
+                outcome.target_name, source.attacker_label
+            );
+            self.send_java_to_player(uuid, play::encode_combat_death(outcome.entity_id, &message))
+                .await;
+            self.broadcast_chat(ChatBroadcast {
+                sender: None,
+                text: message,
+            });
+            tracing::info!(
+                attacker = %source.attacker_label,
+                target = %outcome.target_name,
+                "player killed"
+            );
+        } else {
+            tracing::info!(
+                attacker = %source.attacker_label,
+                target = %outcome.target_name,
+                health = outcome.health,
+                "player hit"
+            );
+        }
+        Some(outcome)
     }
 
     pub async fn send_java_to_player(&self, uuid: &Uuid, packet: Vec<u8>) {

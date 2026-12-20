@@ -68,6 +68,7 @@ use mc_world::{
 };
 
 const CHUNK_CACHE_LIMIT: usize = 2048;
+const COLUMN_CACHE_LIMIT: usize = 512;
 
 /// Java 26.3 global block state ID for a canonical block.
 pub fn java_block_state_id(block: Block) -> i32 {
@@ -108,12 +109,14 @@ fn java_biome_id(biome: Biome) -> i32 {
 }
 
 type ChunkPacketCache = HashMap<(i32, i32), Arc<Vec<u8>>>;
+type ColumnCache = HashMap<(i32, i32), Arc<ChunkColumn>>;
 type ChunkOverrides = HashMap<(i32, i32), HashMap<(i32, i32, i32), Block>>;
 
 pub struct World {
     gen: WorldGen,
     spawn: SpawnPoint,
     java_cache: Mutex<ChunkPacketCache>,
+    column_cache: Mutex<ColumnCache>,
     overrides: Mutex<ChunkOverrides>,
 }
 
@@ -125,8 +128,30 @@ impl World {
             gen,
             spawn,
             java_cache: Mutex::new(HashMap::new()),
+            column_cache: Mutex::new(HashMap::new()),
             overrides: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Base generated column without block overrides, cached for physics and
+    /// AI block queries.
+    fn base_column(&self, cx: i32, cz: i32) -> Arc<ChunkColumn> {
+        if let Some(column) = self
+            .column_cache
+            .lock()
+            .expect("column cache poisoned")
+            .get(&(cx, cz))
+            .cloned()
+        {
+            return column;
+        }
+        let column = Arc::new(self.gen.generate_chunk(cx, cz));
+        let mut cache = self.column_cache.lock().expect("column cache poisoned");
+        if cache.len() >= COLUMN_CACHE_LIMIT {
+            cache.clear();
+        }
+        cache.insert((cx, cz), Arc::clone(&column));
+        column
     }
 
     /// Current block at world coordinates, including player modifications.
@@ -147,8 +172,7 @@ impl World {
         }
         let lx = wx.rem_euclid(16) as usize;
         let lz = wz.rem_euclid(16) as usize;
-        let column = self.gen.generate_chunk(cx, cz);
-        column.get_local(lx, y, lz)
+        self.base_column(cx, cz).get_local(lx, y, lz)
     }
 
     /// Set a block override and invalidate the encoded chunk cache.
@@ -194,7 +218,7 @@ impl World {
         {
             return packet;
         }
-        let mut column = self.gen.generate_chunk(cx, cz);
+        let mut column = (*self.base_column(cx, cz)).clone();
         if let Some(chunk_overrides) = self
             .overrides
             .lock()

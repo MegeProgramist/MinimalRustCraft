@@ -311,7 +311,8 @@ def main():
     for biome in BIOMES_OF_INTEREST:
         const = "BIOME_" + biome.upper()
         out.append(f"pub const {const}: i32 = {find_synced('worldgen/biome', biome)};")
-    out.append(f"pub const DAMAGE_TYPE_PLAYER_ATTACK: i32 = {find_synced('damage_type', 'player_attack')};")
+    for damage_type in ["player_attack", "mob_attack"]:
+        out.append(f"pub const DAMAGE_TYPE_{damage_type.upper()}: i32 = {find_synced('damage_type', damage_type)};")
     out.append(f"pub const DIMENSION_TYPE_OVERWORLD: i32 = {find_synced('dimension_type', 'overworld')};")
     out.append(f"pub const DIMENSION_TYPE_OVERWORLD_CAVES: i32 = {find_synced('dimension_type', 'overworld_caves')};")
     out.append(f"pub const DIMENSION_TYPE_THE_END: i32 = {find_synced('dimension_type', 'the_end')};")
@@ -324,10 +325,13 @@ def main():
 
     out.append(f"pub const ENTITY_TYPE_PLAYER: i32 = {builtin_id('entity_type', 'player')};")
     out.append(f"pub const ENTITY_TYPE_ITEM: i32 = {builtin_id('entity_type', 'item')};")
+    for entity in ["cow", "pig", "sheep", "chicken", "zombie"]:
+        out.append(f"pub const ENTITY_TYPE_{entity.upper()}: i32 = {builtin_id('entity_type', entity)};")
     for item in [
         "air", "stone", "dirt", "grass_block", "cobblestone", "sand", "gravel",
         "bedrock", "oak_log", "oak_leaves", "birch_log", "birch_leaves",
         "spruce_log", "spruce_leaves", "snow_block", "sandstone", "oak_planks", "glass",
+        "beef", "leather", "porkchop", "white_wool", "feather", "chicken", "rotten_flesh",
     ]:
         out.append(f"pub const ITEM_{item.upper()}: i32 = {builtin_id('item', item)};")
     out.append(f"pub const ATTRIBUTE_MOVEMENT_SPEED: i32 = {builtin_id('attribute', 'movement_speed')};")

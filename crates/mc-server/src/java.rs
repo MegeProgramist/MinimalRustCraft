@@ -38,8 +38,8 @@ use uuid::Uuid;
 use crate::inventory::{Inventory, PLAYER_INVENTORY_SLOTS};
 use crate::shutdown::wait_for_shutdown;
 use crate::state::{
-    ChatBroadcast, Edition, OnlineGuard, Outbound, PlayerEntry, PlayerMovement, PlayerView,
-    ServerState,
+    ChatBroadcast, Edition, OnlineGuard, Outbound, PlayerDamageSource, PlayerEntry, PlayerMovement,
+    PlayerView, ServerState,
 };
 use crate::world::{block_drop_item, java_block_state_id, placeable_block_for_item};
 use crate::ServerError;
@@ -1198,13 +1198,34 @@ async fn handle_attack(
             return;
         }
     }
+    let (px, py, pz) = play_state.position;
     let Some(target) = state.find_player_by_entity_id(target_entity_id).await else {
+        let Some((mx, my, mz)) = state.mobs.position(target_entity_id).await else {
+            return;
+        };
+        let dx = mx - px;
+        let dy = my - py;
+        let dz = mz - pz;
+        if dx * dx + dy * dy + dz * dz > 25.0 {
+            return;
+        }
+        play_state.last_attack = Some(now);
+        broadcast_swing(state, play_state, uuid, 0).await;
+        let attacker_entity_id = play_state.entity_id;
+        let _ = state
+            .damage_mob(
+                target_entity_id,
+                PLAYER_ATTACK_DAMAGE,
+                attacker_entity_id,
+                px,
+                pz,
+            )
+            .await;
         return;
     };
     if target.uuid == *uuid || matches!(target.game_mode, 1 | 3) {
         return;
     }
-    let (px, py, pz) = play_state.position;
     let dx = target.x - px;
     let dy = target.y - py;
     let dz = target.z - pz;
@@ -1213,56 +1234,20 @@ async fn handle_attack(
     }
     play_state.last_attack = Some(now);
     broadcast_swing(state, play_state, uuid, 0).await;
-    let Some(outcome) = state.apply_damage(&target.uuid, PLAYER_ATTACK_DAMAGE).await else {
-        return;
-    };
     let attacker_entity_id = play_state.entity_id;
-    state
-        .send_java_to_all(play::encode_damage_event(
-            outcome.entity_id,
-            DAMAGE_TYPE_PLAYER_ATTACK,
-            Some(attacker_entity_id),
-            Some(attacker_entity_id),
-            None,
-        ))
-        .await;
-    let xd = px - target.x;
-    let zd = pz - target.z;
-    let hurt_yaw = (zd.atan2(xd).to_degrees() as f32) - target.yaw;
-    state
-        .send_java_to_all(play::encode_hurt_animation(outcome.entity_id, hurt_yaw))
-        .await;
-    state
-        .send_java_to_player(
+    let _ = state
+        .damage_player(
             &target.uuid,
-            play::encode_set_health(outcome.health, 20, 5.0),
+            PLAYER_ATTACK_DAMAGE,
+            PlayerDamageSource {
+                damage_type: DAMAGE_TYPE_PLAYER_ATTACK,
+                source_entity_id: Some(attacker_entity_id),
+                attacker_x: px,
+                attacker_z: pz,
+                attacker_label: player_name.to_owned(),
+            },
         )
         .await;
-    if outcome.killed {
-        let message = format!("{} was slain by {}", target.name, player_name);
-        state
-            .send_java_to_player(
-                &target.uuid,
-                play::encode_combat_death(outcome.entity_id, &message),
-            )
-            .await;
-        state.broadcast_chat(ChatBroadcast {
-            sender: None,
-            text: message,
-        });
-        tracing::info!(
-            attacker = %player_name,
-            target = %target.name,
-            "player killed"
-        );
-    } else {
-        tracing::info!(
-            attacker = %player_name,
-            target = %target.name,
-            health = outcome.health,
-            "player hit"
-        );
-    }
 }
 
 async fn handle_respawn(
@@ -1423,6 +1408,9 @@ async fn handle_respawn(
             },
         )
         .await;
+    // Respawn resets the client-side world; make the next mob tick resend
+    // visible mobs with fresh Add Entity packets.
+    state.mobs.clear_player_visibility(uuid).await;
     tracing::info!(player = %player_name, "Java player respawned");
     Ok(())
 }

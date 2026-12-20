@@ -18,6 +18,14 @@ import uuid
 JAVA_PROTOCOL = 777
 JAVA_VERSION = "26.3"
 INGAME_BLOCK_STATES = {0, 1, 9, 10, 14, 15, 88, 89, 121, 127, 140, 143, 146, 294, 322, 350, 677, 8598}
+MOB_ENTITY_TYPES = {
+    26: (4, (1063, 1262)),  # chicken: feather, raw chicken
+    30: (10, (1260, 1133)),  # cow: beef, leather
+    101: (10, (1097,)),  # pig: porkchop
+    114: (8, (250,)),  # sheep: white wool
+    154: (20, (1264,)),  # zombie: rotten flesh
+}
+ZOMBIE_ENTITY_TYPE = 154
 
 
 def encode_varint(value: int) -> bytes:
@@ -758,7 +766,8 @@ class JavaClient:
             count = reader.varint()
             for _ in range(count):
                 entry_uuid = reader.uuid()
-                self.player_info_uuids.append(entry_uuid)
+                if entry_uuid not in self.player_info_uuids:
+                    self.player_info_uuids.append(entry_uuid)
                 if mask & 0x01:
                     reader.string()
                     props = reader.varint()
@@ -965,6 +974,20 @@ def check_generated_chunk(chunk: dict) -> None:
     assert 1 <= len(chunk["empty_block_mask"]) <= 4
 
 
+def set_gamemode(client: JavaClient, mode: str) -> None:
+    label = mode.capitalize()
+    before = len(client.messages)
+    client.send_command(f"gamemode {mode}")
+    client.pump(
+        until=lambda: any(
+            message == f"Set own game mode to {label} Mode"
+            or message == f"You are already in {label} Mode"
+            for message in client.messages[before:]
+        ),
+        timeout=3.0,
+    )
+
+
 def status_online(host: str, port: int) -> int:
     with socket.create_connection((host, port), timeout=5) as sock:
         sock.sendall(encode_varint(len(handshake(JAVA_PROTOCOL, "localhost", port, 1)))
@@ -1052,6 +1075,10 @@ def test_full_join(args: argparse.Namespace) -> None:
             f"java play join: ok ({expected_chunks} generated chunks, "
             f"spawn=({spawn_x}, {spawn_y}, {spawn_z}))"
         )
+
+        # Keep Bob creative outside combat/placement windows so wandering
+        # zombies do not interfere with unrelated assertions.
+        set_gamemode(bob, "creative")
 
         # ----- Multiplayer visibility: each player sees the other entity -----
         alice_eid = alice.login_play["entity_id"]
@@ -1150,6 +1177,8 @@ def test_full_join(args: argparse.Namespace) -> None:
         assert item_id > 0 and item_count == 1
         print("java block breaking: ok (block update and item drop broadcast)")
 
+        set_gamemode(alice, "creative")
+
         # ----- Pickup: item disappears for everyone and enters inventory -----
         holder = None
         deadline = time.time() + 4
@@ -1179,6 +1208,8 @@ def test_full_join(args: argparse.Namespace) -> None:
         print("java item pickup: ok (removed for all players, added to hotbar, hand synced)")
 
         # ----- Placement: consume item in survival and broadcast block -----
+        set_gamemode(alice, "survival")
+        set_gamemode(bob, "survival")
         chunks_by_coord = {(c["x"], c["z"]): c for c in alice.chunks}
 
         def absolute_block_at(wx, wy, wz):
@@ -1218,6 +1249,8 @@ def test_full_join(args: argparse.Namespace) -> None:
         holder.pump(until=lambda: 11 in holder.block_acks, timeout=3.0)
         assert 36 not in holder.inventory
         print("java block placement: ok (consumed item, block broadcast to all)")
+
+        set_gamemode(bob, "creative")
 
         # ----- Creative placement: block from creative slot is not consumed -----
         alice.send_command("gamemode creative")
@@ -1322,6 +1355,7 @@ def test_full_join(args: argparse.Namespace) -> None:
             and alice.abilities[-1][0] == 0x00,
             timeout=3.0,
         )
+        set_gamemode(bob, "survival")
         assert bob.health == 20.0 and alice.health == 20.0
         alice.send_attack(bob_eid)
         bob.pump(until=lambda: bob.health == 18.0, timeout=3.0)
@@ -1489,6 +1523,158 @@ def test_full_join(args: argparse.Namespace) -> None:
     print("java online counter: ok")
 
 
+def test_mobs(args: argparse.Namespace) -> None:
+    host, port = args.host, args.port
+    client = JavaClient(host, port, "MobTester")
+    try:
+        client.configure()
+        expected_chunks = (2 * args.view_distance + 1) ** 2
+        client.pump(
+            until=lambda: client.login_play is not None
+            and client.next_teleport is not None
+            and len(client.chunks) >= expected_chunks
+            and bool(client.batch_sizes),
+            timeout=10.0,
+        )
+
+        def mobs_of(c: JavaClient, zombie=None):
+            result = {}
+            for eid, ent in c.entities.items():
+                if ent["type"] not in MOB_ENTITY_TYPES:
+                    continue
+                if zombie is True and ent["type"] != ZOMBIE_ENTITY_TYPE:
+                    continue
+                if zombie is False and ent["type"] == ZOMBIE_ENTITY_TYPE:
+                    continue
+                result[eid] = ent
+            return result
+
+        # Mobs spawn on the authoritative 20 TPS tick and are sent via Add Entity.
+        client.pump(
+            until=lambda: bool(mobs_of(client, zombie=False))
+            and bool(mobs_of(client, zombie=True)),
+            timeout=5.0,
+        )
+        # At least one mob receives Entity Position Sync from the server.
+        client.pump(
+            until=lambda: any("on_ground" in ent for ent in mobs_of(client).values()),
+            timeout=3.0,
+        )
+        assert client.health == 20.0
+        set_gamemode(client, "creative")
+
+        # Kill the weakest animal: damage/hurt packets, Remove Entities and drops.
+        animals = mobs_of(client, zombie=False)
+        target_id, target = min(
+            animals.items(), key=lambda pair: MOB_ENTITY_TYPES[pair[1]["type"]][0]
+        )
+        target_type = target["type"]
+        max_health, expected_drops = MOB_ENTITY_TYPES[target_type]
+        hits = (max_health + 1) // 2
+        client_eid = client.login_play["entity_id"]
+
+        def move_near(ent: dict, offset_x: float) -> None:
+            client.send(
+                0x1F,
+                struct.pack(
+                    ">dddff",
+                    ent["x"] + offset_x,
+                    ent["y"],
+                    ent["z"],
+                    0.0,
+                    0.0,
+                )
+                + b"\x01",
+            )
+
+        for hit in range(hits):
+            if hit:
+                time.sleep(0.43)
+            ent = client.entities.get(target_id)
+            assert ent is not None, "animal disappeared before it was killed"
+            move_near(ent, 1.5)
+            before = len(client.damage_events)
+            before_hurt = len(client.hurt_animations)
+            client.send_attack(target_id)
+            client.pump(
+                until=lambda: len(client.damage_events) > before
+                and client.damage_events[-1][0] == target_id
+                and len(client.hurt_animations) > before_hurt
+                and client.hurt_animations[-1] == target_id,
+                timeout=2.0,
+            )
+            assert client.damage_events[-1] == (
+                target_id,
+                34,
+                client_eid + 1,
+                client_eid + 1,
+            )
+            assert target_id in client.hurt_animations
+
+        def item_meta(c: JavaClient, entity_id: int):
+            return [entries for target, entries in c.entity_data if target == entity_id]
+
+        seen_drops = set()
+        deadline = time.time() + 3.0
+        while time.time() < deadline:
+            client.pump(timeout=0.05)
+            for eid, ent in client.entities.items():
+                if ent["type"] != 72:
+                    continue
+                for entries in item_meta(client, eid):
+                    if entries and entries[0][0] == 8 and entries[0][2] is not None:
+                        seen_drops.add(entries[0][2][0])
+            for item_id, _count in client.inventory.values():
+                seen_drops.add(item_id)
+            if target_id not in client.entities and all(
+                item_id in seen_drops for item_id in expected_drops
+            ):
+                break
+        assert target_id not in client.entities, "dead animal must be removed"
+        for item_id in expected_drops:
+            assert item_id in seen_drops, (target_type, expected_drops, seen_drops)
+        assert client.health == 20.0
+        print("java mobs: ok (spawn, movement sync, combat, death, drops)")
+
+        # A zombie attacks a nearby survival player with mob_attack damage type.
+        zombies = list(mobs_of(client, zombie=True).items())
+        assert zombies, "expected a visible zombie"
+
+        def isolation(item):
+            zid, zent = item
+            distances = [
+                (zent["x"] - other["x"]) ** 2 + (zent["z"] - other["z"]) ** 2
+                for oid, other in zombies
+                if oid != zid
+            ]
+            return min(distances, default=1e9)
+
+        zombie_id, zombie = max(zombies, key=isolation)
+        health_before = client.health
+        set_gamemode(client, "survival")
+        ent = client.entities.get(zombie_id)
+        assert ent is not None
+        move_near(ent, 1.0)
+        client.pump(
+            until=lambda: any(
+                event == (client_eid, 28, zombie_id + 1, zombie_id + 1)
+                for event in client.damage_events
+            )
+            and client.health < health_before,
+            timeout=3.0,
+        )
+        assert client.health == health_before - 3.0, client.health
+        assert client_eid in client.hurt_animations
+        assert zombie_id in client.swings
+        print("java zombie attack: ok (mob_attack damage, health sync, swing)")
+    finally:
+        client.close()
+    deadline = time.time() + 3
+    while time.time() < deadline and status_online(host, port) != 0:
+        time.sleep(0.05)
+    assert status_online(host, port) == 0
+
+
 def test_rejections(args: argparse.Namespace) -> None:
     host, port = args.host, args.port
     # Wrong protocol: structured login disconnect JSON.
@@ -1544,6 +1730,7 @@ def main() -> int:
     try:
         test_rejections(args)
         test_full_join(args)
+        test_mobs(args)
     except Exception as error:  # noqa: BLE001 - smoke script prints any failure
         print(f"smoke test failed: {type(error).__name__}: {error}", file=sys.stderr)
         return 1
