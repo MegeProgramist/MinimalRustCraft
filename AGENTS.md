@@ -6,6 +6,7 @@
 - The server core and all game/protocol logic are 100% Rust. The user explicitly allowed **Geyser Standalone** (external Java bridge) for Bedrock→Java↔Bedrock players; keep it strictly as an external proxy process, never move game logic into Java/Paper or use any other server core. Do **not** copy code/data from Paper/vanilla beyond protocol facts, and do not use other server cores (Pumpkin, Valence, etc.) or Minecraft protocol libraries/crates. General-purpose crates (`tokio`, `p384`, `flate2`, ...) are allowed.
 - `paper-26.3-277.jar` is a read-only version reference; never modify or move it.
 - Offline mode only; `server.online_mode=true` must stay rejected. Private use; no plugin/NMS compatibility work.
+- Every push to `main` must run the GitHub Actions build-and-release pipeline (`.github/workflows/release.yml`): tests + Linux release build, Windows release build, and immediate publishing/updating of the GitHub Release assets via the `publish` job. Keep the `push` trigger and `publish` job working, and verify the workflow succeeds after every push. Release packaging must reference the actual lowercase `readme.md` path (Linux runners are case-sensitive).
 - User conversation/docs (`README.md`, `docs/*`) are in Russian; Rust identifiers/comments are English.
 
 ## Build / environment gotchas
