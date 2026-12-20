@@ -65,7 +65,7 @@ jobs:
           chmod +x dist/pkg/mc-server
           cp packaging/linux/run.sh dist/pkg/run.sh
           chmod +x dist/pkg/run.sh
-          cp README.md LICENSE NOTICE.md THIRD_PARTY_LICENSES.md dist/pkg/
+          cp readme.md LICENSE NOTICE.md THIRD_PARTY_LICENSES.md dist/pkg/
           cp -R licenses dist/pkg/licenses
           cp geyser/install.sh dist/pkg/geyser/install.sh
           chmod +x dist/pkg/geyser/install.sh
@@ -135,7 +135,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path "$pkg/geyser" | Out-Null
           Copy-Item $bin "$pkg/mc-server.exe"
           Copy-Item packaging/windows/run.bat "$pkg/run.bat"
-          Copy-Item README.md,LICENSE,NOTICE.md,THIRD_PARTY_LICENSES.md "$pkg/"
+          Copy-Item readme.md,LICENSE,NOTICE.md,THIRD_PARTY_LICENSES.md "$pkg/"
           Copy-Item licenses "$pkg/licenses" -Recurse
           Copy-Item geyser/install.sh "$pkg/geyser/install.sh"
           Copy-Item geyser/install.bat "$pkg/geyser/install.bat"
