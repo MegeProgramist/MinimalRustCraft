@@ -189,14 +189,17 @@ VarInt индекса биома). Block entities пусты.
 ### Ломание блоков и дроп (Java)
 
 - Serverbound `player_action` (0x29): Status VarInt, Location Position (i64),
-  Face byte, Sequence VarInt. `0` = Started digging, `1` = Cancelled,
-  `2` = Finished digging; creative ломает на `0`, survival на `2`.
+  Face byte, Sequence VarInt. Status в 26.3: `0` = Start Destroy Block,
+  `1` = Change Destroy Direction, `2` = Abort Destroy Block, `3` = Stop Destroy
+  Block, `4` = Drop All Items (`Ctrl+Q`), `5` = Drop Item (`Q`), `6` = Release
+  Use Item, `7` = Swap Item With Offhand, `8` = Stab. Creative ломает блок на
+  `0`, survival — на `3`; `1` и `2` блок не ломают.
 - Сервер проверяет расстояние (≤8 блоков от позиции игрока), запрещает
   air/water/bedrock; успешное ломание меняет override блока на air,
   инвалидирует кэш чанка и рассылает всем Java-сессиям `Block Update` (0x08:
-  Position, Block State VarInt=0). Для block action с ненулевым sequence
-  отправляется `Block Changed Ack` (0x04: sequence VarInt); при отказе
-  клиенту-инициатору возвращается `Block Update` с исходным состоянием.
+  Position, Block State VarInt=0). Для block action (`0`–`3`) с ненулевым
+  sequence отправляется `Block Changed Ack` (0x04: sequence VarInt); при
+  отказе клиенту-инициатору возвращается `Block Update` с исходным состоянием.
 - Дроп: `Add Entity` (0x01) с Type 72 (`minecraft:item`), позицией центра
   блока и UUID, затем `Set Entity Data` (0x65): Entity ID, metadata index 8
   (Item), serializer ID 7 (`ItemStack`), Slot (`count`, `item_id`,
@@ -252,9 +255,10 @@ VarInt индекса биома). Block entities пусты.
 
 ### Выбрасывание, предмет в руке и PvP (Java)
 
-- Выбрасывание: `Player Action` (0x29) status `3` = Drop item stack,
-  `4` = Drop item — берётся выбранный слот hotbar (main hand). Также
-  работает `Click Container` (0x12) mode 4 для любого слота 0–45 окна 0
+- Выбрасывание: `Player Action` (0x29) status `4` = Drop All Items
+  (`Ctrl+Q`), `5` = Drop Item (`Q`) — берётся выбранный слот hotbar (main
+  hand). Также работает `Click Container` (0x12) mode 4 для любого слота
+  0–45 окна 0
   (в открытом инвентаре) и `Set Creative Mode Slot` (0x39) с `slot = -1` в
   creative. Из слота удаляется весь стак или 1 предмет, владельцу шлётся
   `Set Container Slot` (0x14), а item-сущность спавнится в 0.7 блока перед

@@ -82,6 +82,17 @@ pub const PLAY_SERVERBOUND_SET_CREATIVE_MODE_SLOT: i32 = 0x39;
 pub const PLAY_SERVERBOUND_USE_ITEM_ON: i32 = 0x42;
 pub const PLAY_SERVERBOUND_USE_ITEM: i32 = 0x43;
 
+// Serverbound Player Action status IDs (26.3 enum ordinals).
+pub const PLAYER_ACTION_START_DESTROY_BLOCK: i32 = 0;
+pub const PLAYER_ACTION_CHANGE_DESTROY_DIRECTION: i32 = 1;
+pub const PLAYER_ACTION_ABORT_DESTROY_BLOCK: i32 = 2;
+pub const PLAYER_ACTION_STOP_DESTROY_BLOCK: i32 = 3;
+pub const PLAYER_ACTION_DROP_ALL_ITEMS: i32 = 4;
+pub const PLAYER_ACTION_DROP_ITEM: i32 = 5;
+pub const PLAYER_ACTION_RELEASE_USE_ITEM: i32 = 6;
+pub const PLAYER_ACTION_SWAP_ITEM_WITH_OFFHAND: i32 = 7;
+pub const PLAYER_ACTION_STAB: i32 = 8;
+
 fn unexpected(state: &'static str, packet_id: i32) -> ProtocolError {
     ProtocolError::UnknownPacket { state, packet_id }
 }
@@ -1305,6 +1316,31 @@ pub fn decode_chat_message(body: &[u8]) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn player_action_status_ids_match_26_3_ordinals() {
+        assert_eq!(PLAYER_ACTION_START_DESTROY_BLOCK, 0);
+        assert_eq!(PLAYER_ACTION_CHANGE_DESTROY_DIRECTION, 1);
+        assert_eq!(PLAYER_ACTION_ABORT_DESTROY_BLOCK, 2);
+        assert_eq!(PLAYER_ACTION_STOP_DESTROY_BLOCK, 3);
+        assert_eq!(PLAYER_ACTION_DROP_ALL_ITEMS, 4);
+        assert_eq!(PLAYER_ACTION_DROP_ITEM, 5);
+        assert_eq!(PLAYER_ACTION_RELEASE_USE_ITEM, 6);
+        assert_eq!(PLAYER_ACTION_SWAP_ITEM_WITH_OFFHAND, 7);
+        assert_eq!(PLAYER_ACTION_STAB, 8);
+
+        let mut w = Writer::new();
+        w.write_varint(PLAY_SERVERBOUND_PLAYER_ACTION);
+        w.write_varint(PLAYER_ACTION_DROP_ITEM);
+        w.write_i64(-1);
+        w.write_u8(1);
+        w.write_varint(42);
+        let (action, location, face, sequence) = decode_player_action(w.as_slice()).unwrap();
+        assert_eq!(action, PLAYER_ACTION_DROP_ITEM);
+        assert_eq!(location, -1);
+        assert_eq!(face, 1);
+        assert_eq!(sequence, 42);
+    }
 
     #[test]
     fn login_play_matches_vanilla_shape() {

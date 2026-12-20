@@ -1122,6 +1122,40 @@ async fn handle_drop_item(
     drop_from_slot(slot_idx, all, state, play_state, uuid, player_name, writer).await
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PlayerActionOutcome {
+    DropAllItems,
+    DropItem,
+    BreakBlock,
+    BlockAction,
+    Ignore,
+}
+
+fn classify_player_action(action: i32, game_mode: u8) -> PlayerActionOutcome {
+    match action {
+        play::PLAYER_ACTION_DROP_ALL_ITEMS => PlayerActionOutcome::DropAllItems,
+        play::PLAYER_ACTION_DROP_ITEM => PlayerActionOutcome::DropItem,
+        play::PLAYER_ACTION_START_DESTROY_BLOCK
+        | play::PLAYER_ACTION_CHANGE_DESTROY_DIRECTION
+        | play::PLAYER_ACTION_ABORT_DESTROY_BLOCK
+        | play::PLAYER_ACTION_STOP_DESTROY_BLOCK => {
+            // Creative breaks instantly on Start Destroy Block; survival on
+            // Stop Destroy Block. Adventure and spectator cannot break.
+            let breaks = match action {
+                play::PLAYER_ACTION_START_DESTROY_BLOCK => game_mode == 1,
+                play::PLAYER_ACTION_STOP_DESTROY_BLOCK => game_mode == 0,
+                _ => false,
+            };
+            if breaks {
+                PlayerActionOutcome::BreakBlock
+            } else {
+                PlayerActionOutcome::BlockAction
+            }
+        }
+        _ => PlayerActionOutcome::Ignore,
+    }
+}
+
 async fn handle_container_click(
     click: play::ContainerClick,
     state: &ServerState,
@@ -1837,66 +1871,74 @@ async fn handle_play_packet(
         }
         play::PLAY_SERVERBOUND_PLAYER_ACTION => {
             let (status, location, _face, sequence) = play::decode_player_action(frame)?;
-            if matches!(status, 3 | 4) {
-                handle_drop_item(status == 3, state, play_state, uuid, player_name, writer).await?;
-                return Ok(true);
-            }
-            let block_action = matches!(status, 0..=2);
-            // Creative breaks instantly on Started Digging (0); survival on
-            // Finished Digging (2). Adventure and spectator cannot break.
-            let can_break = !matches!(play_state.game_mode, 2 | 3);
-            let should_break =
-                can_break && (status == 2 || (status == 0 && play_state.game_mode == 1));
-            if should_break {
-                let (bx, by, bz) = play::unpack_block_position(location);
-                let (px, py, pz) = play_state.position;
-                let dx = bx as f64 + 0.5 - px;
-                let dy = by as f64 + 0.5 - py;
-                let dz = bz as f64 + 0.5 - pz;
-                let in_reach = dx * dx + dy * dy + dz * dz <= 64.0;
-                let block = if in_reach {
-                    state.world.block_at(bx, by, bz)
-                } else {
-                    Block::Air
-                };
-                let breakable =
-                    in_reach && !matches!(block, Block::Air | Block::Water | Block::Bedrock);
-                if breakable {
-                    state.world.set_block(bx, by, bz, Block::Air);
-                    state
-                        .send_java_to_all(play::encode_block_update(bx, by, bz, BLOCK_STATE_AIR))
-                        .await;
-                    if let Some(item_id) = block_drop_item(block) {
-                        state
-                            .spawn_dropped_item(
-                                item_id,
-                                1,
-                                bx as f64 + 0.5,
-                                by as f64 + 0.25,
-                                bz as f64 + 0.5,
-                            )
-                            .await;
-                    }
-                    tracing::info!(
-                        player = %player_name,
-                        x = bx,
-                        y = by,
-                        z = bz,
-                        ?block,
-                        "block broken"
-                    );
-                } else {
-                    // Correct the client's prediction when the break is
-                    // rejected (out of reach, bedrock, water, already air).
-                    let current = state.world.block_at(bx, by, bz);
-                    send_play_frame(
-                        writer,
-                        &play::encode_block_update(bx, by, bz, java_block_state_id(current)),
-                        "block update revert",
-                    )
-                    .await?;
+            let action = classify_player_action(status, play_state.game_mode);
+            match action {
+                PlayerActionOutcome::DropAllItems | PlayerActionOutcome::DropItem => {
+                    let all = action == PlayerActionOutcome::DropAllItems;
+                    handle_drop_item(all, state, play_state, uuid, player_name, writer).await?;
+                    return Ok(true);
                 }
+                PlayerActionOutcome::BreakBlock => {
+                    let (bx, by, bz) = play::unpack_block_position(location);
+                    let (px, py, pz) = play_state.position;
+                    let dx = bx as f64 + 0.5 - px;
+                    let dy = by as f64 + 0.5 - py;
+                    let dz = bz as f64 + 0.5 - pz;
+                    let in_reach = dx * dx + dy * dy + dz * dz <= 64.0;
+                    let block = if in_reach {
+                        state.world.block_at(bx, by, bz)
+                    } else {
+                        Block::Air
+                    };
+                    let breakable =
+                        in_reach && !matches!(block, Block::Air | Block::Water | Block::Bedrock);
+                    if breakable {
+                        state.world.set_block(bx, by, bz, Block::Air);
+                        state
+                            .send_java_to_all(play::encode_block_update(
+                                bx,
+                                by,
+                                bz,
+                                BLOCK_STATE_AIR,
+                            ))
+                            .await;
+                        if let Some(item_id) = block_drop_item(block) {
+                            state
+                                .spawn_dropped_item(
+                                    item_id,
+                                    1,
+                                    bx as f64 + 0.5,
+                                    by as f64 + 0.25,
+                                    bz as f64 + 0.5,
+                                )
+                                .await;
+                        }
+                        tracing::info!(
+                            player = %player_name,
+                            x = bx,
+                            y = by,
+                            z = bz,
+                            ?block,
+                            "block broken"
+                        );
+                    } else {
+                        // Correct the client's prediction when the break is
+                        // rejected (out of reach, bedrock, water, already air).
+                        let current = state.world.block_at(bx, by, bz);
+                        send_play_frame(
+                            writer,
+                            &play::encode_block_update(bx, by, bz, java_block_state_id(current)),
+                            "block update revert",
+                        )
+                        .await?;
+                    }
+                }
+                PlayerActionOutcome::BlockAction | PlayerActionOutcome::Ignore => {}
             }
+            let block_action = matches!(
+                action,
+                PlayerActionOutcome::BreakBlock | PlayerActionOutcome::BlockAction
+            );
             if block_action && sequence != 0 {
                 send_play_frame(
                     writer,
@@ -2000,4 +2042,67 @@ async fn handle_chat_command(
     )
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn player_action_routes_26_3_drop_and_block_statuses() {
+        let survival = 0;
+        let creative = 1;
+        let adventure = 2;
+        let spectator = 3;
+
+        assert_eq!(
+            classify_player_action(play::PLAYER_ACTION_DROP_ALL_ITEMS, survival),
+            PlayerActionOutcome::DropAllItems
+        );
+        assert_eq!(
+            classify_player_action(play::PLAYER_ACTION_DROP_ITEM, survival),
+            PlayerActionOutcome::DropItem
+        );
+        assert_eq!(
+            classify_player_action(play::PLAYER_ACTION_START_DESTROY_BLOCK, survival),
+            PlayerActionOutcome::BlockAction
+        );
+        assert_eq!(
+            classify_player_action(play::PLAYER_ACTION_CHANGE_DESTROY_DIRECTION, survival),
+            PlayerActionOutcome::BlockAction
+        );
+        assert_eq!(
+            classify_player_action(play::PLAYER_ACTION_ABORT_DESTROY_BLOCK, survival),
+            PlayerActionOutcome::BlockAction
+        );
+        assert_eq!(
+            classify_player_action(play::PLAYER_ACTION_STOP_DESTROY_BLOCK, survival),
+            PlayerActionOutcome::BreakBlock
+        );
+        assert_eq!(
+            classify_player_action(play::PLAYER_ACTION_START_DESTROY_BLOCK, creative),
+            PlayerActionOutcome::BreakBlock
+        );
+        assert_eq!(
+            classify_player_action(play::PLAYER_ACTION_STOP_DESTROY_BLOCK, creative),
+            PlayerActionOutcome::BlockAction
+        );
+        for mode in [adventure, spectator] {
+            for action in [
+                play::PLAYER_ACTION_START_DESTROY_BLOCK,
+                play::PLAYER_ACTION_CHANGE_DESTROY_DIRECTION,
+                play::PLAYER_ACTION_ABORT_DESTROY_BLOCK,
+                play::PLAYER_ACTION_STOP_DESTROY_BLOCK,
+            ] {
+                assert_eq!(
+                    classify_player_action(action, mode),
+                    PlayerActionOutcome::BlockAction
+                );
+            }
+        }
+        assert_eq!(
+            classify_player_action(play::PLAYER_ACTION_RELEASE_USE_ITEM, survival),
+            PlayerActionOutcome::Ignore
+        );
+    }
 }

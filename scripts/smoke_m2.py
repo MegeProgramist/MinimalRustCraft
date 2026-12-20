@@ -450,7 +450,7 @@ class JavaClient:
     def send_drop(self, all_items: bool = False) -> None:
         self.send(
             0x29,
-            encode_varint(3 if all_items else 4)
+            encode_varint(4 if all_items else 5)  # Ctrl+Q: drop all, Q: drop one
             + struct.pack(">q", 0)
             + b"\xff"
             + encode_varint(0),
@@ -1113,7 +1113,7 @@ def test_full_join(args: argparse.Namespace) -> None:
         assert chunk_block_at(spawn_chunk_data, break_x, break_y, break_z) != 0
         alice.send(
             0x29,
-            encode_varint(2)  # finished digging (survival)
+            encode_varint(3)  # stop destroy block (survival)
             + struct.pack(">q", pack_block_pos(break_x, break_y, break_z))
             + bytes([1])  # face +Y
             + encode_varint(7),  # block change sequence
@@ -1247,25 +1247,7 @@ def test_full_join(args: argparse.Namespace) -> None:
         assert alice.inventory.get(37) == (1, 2)
         print("java creative placement: ok (item kept, equipment synced, block broadcast to all)")
 
-        # ----- Q drop: item stack shrinks, entity appears, hand syncs -----
-        alice.send_drop(all_items=False)
-        alice.pump(until=lambda: alice.inventory.get(37) == (1, 1), timeout=3.0)
-        bob.pump(
-            until=lambda: bob.equipment.get((alice_eid, 0)) == (1, 1),
-            timeout=3.0,
-        )
-        for client in (alice, bob):
-            client.pump(
-                until=lambda c=client: any(
-                    entries and entries[0][0] == 8 and entries[0][2] == (1, 1)
-                    for eid in item_entities(c)
-                    for entries in item_meta(c, eid)
-                ),
-                timeout=3.0,
-            )
-        print("java Q drop: ok (item entity + hand/equipment sync)")
-
-        # ----- Inventory Click Container drop and creative slot -1 drop -----
+        # ----- Q/Ctrl+Q drop: stack shrinks, entity appears, hand syncs -----
         def has_item_drop(client, expected_item, expected_count):
             return any(
                 entries
@@ -1275,6 +1257,20 @@ def test_full_join(args: argparse.Namespace) -> None:
                 for entries in item_meta(client, eid)
             )
 
+        alice.send_drop(all_items=False)
+        alice.pump(until=lambda: alice.inventory.get(37) == (1, 1), timeout=3.0)
+        bob.pump(
+            until=lambda: bob.equipment.get((alice_eid, 0)) == (1, 1),
+            timeout=3.0,
+        )
+        for client in (alice, bob):
+            client.pump(
+                until=lambda c=client: has_item_drop(c, 1, 1),
+                timeout=3.0,
+            )
+        print("java Q drop: ok (item entity + hand/equipment sync)")
+
+        # ----- Inventory Click Container drop and creative slot -1 drop -----
         alice.send_creative_slot(38, item_id=55, count=5)  # dirt
         alice.pump(until=lambda: alice.inventory.get(38) == (55, 5), timeout=3.0)
         alice.send_container_drop(38, all_items=False)
@@ -1298,6 +1294,22 @@ def test_full_join(args: argparse.Namespace) -> None:
         print(
             "java inventory drop: ok (Click Container Q/Ctrl+Q and creative slot -1)"
         )
+
+        # Ctrl+Q through Player Action drops the whole selected stack.
+        alice.send_creative_slot(37, item_id=55, count=6)
+        alice.pump(until=lambda: alice.inventory.get(37) == (55, 6), timeout=3.0)
+        alice.send_drop(all_items=True)
+        alice.pump(until=lambda: 37 not in alice.inventory, timeout=3.0)
+        bob.pump(
+            until=lambda: bob.equipment.get((alice_eid, 0)) is None,
+            timeout=3.0,
+        )
+        for client in (alice, bob):
+            client.pump(
+                until=lambda c=client: has_item_drop(c, 55, 6),
+                timeout=3.0,
+            )
+        print("java Ctrl+Q drop: ok (whole stack + item entity + hand sync)")
 
         # ----- PvP: attack, health, death message and respawn -----
         before_events = len(alice.game_events)
